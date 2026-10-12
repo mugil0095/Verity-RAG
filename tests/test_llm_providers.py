@@ -442,3 +442,36 @@ def test_gemini_without_meta_behaves_exactly_as_before(monkeypatch):
     mock_client.models.generate_content.return_value = mock_response
     with patch("google.genai.Client", return_value=mock_client):
         assert gemini_complete_fn("a prompt") == "ok"
+
+
+def test_gemini_reply_with_no_answer_text_returns_empty_string(monkeypatch):
+    """Built from the SDK's REAL response type, not a MagicMock (a mock
+    would happily invent a .text). A thinking model whose reply is only
+    thought parts has .text == None; returning that would crash
+    check_grounding. Empty string abstains cleanly instead."""
+    from google.genai import types
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    thought_only = types.GenerateContentResponse(candidates=[types.Candidate(
+        content=types.Content(role="model", parts=[types.Part(text="reasoning...", thought=True)]),
+        finish_reason="MAX_TOKENS")])
+    assert thought_only.text is None  # the SDK behavior this test depends on
+
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = thought_only
+    with patch("google.genai.Client", return_value=mock_client):
+        assert gemini_complete_fn("a prompt") == ""
+
+
+def test_gemini_thought_parts_are_excluded_from_the_answer_text(monkeypatch):
+    from google.genai import types
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    resp = types.GenerateContentResponse(
+        candidates=[types.Candidate(content=types.Content(role="model", parts=[
+            types.Part(text="let me think about this", thought=True), types.Part(text="Paris.")]))],
+        model_version="gemini-3.8-flash")
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = resp
+    meta: dict = {}
+    with patch("google.genai.Client", return_value=mock_client):
+        assert gemini_complete_fn("a prompt", model="gemini-3.8-flash", meta=meta) == "Paris."
+    assert meta == {"model_version": "gemini-3.8-flash"}

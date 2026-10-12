@@ -184,7 +184,12 @@ def gemini_complete_fn(prompt: str, model: str = DEFAULT_GEMINI_MODEL, max_retri
             response = client.models.generate_content(model=model, contents=prompt)
             if meta is not None:
                 meta["model_version"] = getattr(response, "model_version", None)
-            return response.text
+            # `.text` is None when the reply has no answer text: a thinking
+            # model that spent its output on thoughts, or a safety block
+            # (verified against the SDK's real response type). None would
+            # crash the grounding checker downstream; "" scores 0.0 and the
+            # agent abstains, which is the right outcome for "no answer".
+            return response.text or ""
         except genai_errors.APIError as e:
             # Catch the SHARED base class, not ClientError specifically --
             # a real 503 ("high demand") from a live run showed this gap
