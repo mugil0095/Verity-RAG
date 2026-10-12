@@ -14,7 +14,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from verityrag.llm_providers import anthropic_complete_fn, gemini_complete_fn
+from verityrag.llm_providers import (
+    QuotaExhaustedError,
+    anthropic_complete_fn,
+    gemini_complete_fn,
+)
 
 
 def test_raises_clear_error_when_api_key_missing(monkeypatch):
@@ -377,3 +381,64 @@ def test_gemini_integrates_with_llm_generator_end_to_end(monkeypatch):
     assert result.generator == "llm"
     sent_prompt = mock_client.models.generate_content.call_args.kwargs["contents"]
     assert "Smiljan" in sent_prompt
+
+# ---- model selection / served-model capture / quota error types ----
+
+def test_gemini_daily_quota_raises_the_specific_exception_type(monkeypatch):
+    """hallucination_eval.py stops one model cleanly on this type and keeps
+    its results. It must still be a RuntimeError so app.py's existing
+    `except Exception` / RuntimeError handling is unchanged."""
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = _make_daily_quota_error()
+    with patch("google.genai.Client", return_value=mock_client):
+        with pytest.raises(QuotaExhaustedError) as exc:
+            gemini_complete_fn("a prompt")
+    assert isinstance(exc.value, RuntimeError)
+    assert "midnight" in str(exc.value)  # the spent-until-reset message, not the zero-quota one
+
+
+def test_gemini_zero_free_tier_quota_says_so_instead_of_waiting_for_reset(monkeypatch):
+    """A model with a free-tier limit of 0 (not on the free tier at all) comes
+    back as the same PerDay quota 429 with quotaValue 0. Telling the user to
+    wait for the daily reset would be wrong; it needs a billing-enabled key."""
+    from google.genai import errors as genai_errors
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    response_json = {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "details": [{
+        "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+        "violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier", "quotaValue": "0"}],
+    }]}}
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = genai_errors.ClientError(code=429, response_json=response_json)
+    with patch("google.genai.Client", return_value=mock_client):
+        with pytest.raises(QuotaExhaustedError, match="quota of 0"):
+            gemini_complete_fn("a prompt", model="gemini-9-flash")
+    assert mock_client.models.generate_content.call_count == 1
+
+
+def test_gemini_meta_reports_the_model_the_api_actually_served(monkeypatch):
+    """gemini-3.5-flash is documented as an alias for gemini-3.6-flash. Without
+    this, comparing the two would silently compare a model with itself."""
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    mock_response = MagicMock()
+    mock_response.text = "ok"
+    mock_response.model_version = "gemini-3.6-flash"
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = mock_response
+
+    meta: dict = {}
+    with patch("google.genai.Client", return_value=mock_client):
+        gemini_complete_fn("a prompt", model="gemini-3.5-flash", meta=meta)
+
+    mock_client.models.generate_content.assert_called_once_with(model="gemini-3.5-flash", contents="a prompt")
+    assert meta == {"model_version": "gemini-3.6-flash"}
+
+
+def test_gemini_without_meta_behaves_exactly_as_before(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    mock_response = MagicMock()
+    mock_response.text = "ok"
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = mock_response
+    with patch("google.genai.Client", return_value=mock_client):
+        assert gemini_complete_fn("a prompt") == "ok"

@@ -24,6 +24,10 @@ hybrid_ranking_diagnosis.json
 expanded_coverage_sample.json
 normalization_sensitivity_check.json
 
+# hallucination_eval.py: cached LLM replies (re-billing-free reruns) and its report
+llm_cache/
+hallucination_report.json
+
 # OS
 .DS_Store
 

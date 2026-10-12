@@ -40,10 +40,22 @@ hardcode a key in source or pass one as a literal string anywhere.
 from __future__ import annotations
 
 import os
+import re
 import time
 
+DEFAULT_GEMINI_MODEL = "gemini-3.6-flash"
+DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5"
 
-def anthropic_complete_fn(prompt: str, model: str = "claude-sonnet-5", max_tokens: int = 512) -> str:
+
+class QuotaExhaustedError(RuntimeError):
+    """A DAILY free-tier quota is spent. Subclasses RuntimeError so existing
+    `except RuntimeError` handlers (app.py's LLM comparison) keep working,
+    but lets a batch run (hallucination_eval.py) stop one model cleanly and
+    keep the results it already has, instead of treating a spent quota like
+    a crash."""
+
+
+def anthropic_complete_fn(prompt: str, model: str = DEFAULT_ANTHROPIC_MODEL, max_tokens: int = 512) -> str:
     """A complete_fn for LLMGenerator that calls the real Anthropic API.
 
     Usage:
@@ -94,7 +106,8 @@ def anthropic_complete_fn(prompt: str, model: str = "claude-sonnet-5", max_token
     return response.content[0].text
 
 
-def gemini_complete_fn(prompt: str, model: str = "gemini-3.6-flash", max_retries: int = 5) -> str:
+def gemini_complete_fn(prompt: str, model: str = DEFAULT_GEMINI_MODEL, max_retries: int = 5,
+                       *, meta: dict | None = None) -> str:
     """A complete_fn for LLMGenerator that calls the real Google Gemini API
     -- the free option. No credit card required to get started (verified
     against current docs, not assumed).
@@ -126,6 +139,13 @@ def gemini_complete_fn(prompt: str, model: str = "gemini-3.6-flash", max_retries
     max_retries, the run genuinely needs to wait longer between requests
     than backoff alone provides -- that's real free-tier friction, not a
     bug in this function.
+
+    `meta`: pass an empty dict to learn which model the API ACTUALLY served
+    (`meta["model_version"]`, copied from the response). It matters because
+    an ID can be an alias: Google's model page lists gemini-3.5-flash as
+    deprecated and auto-routed to gemini-3.6-flash (read 2026-10-12, via
+    page summary -- confirm with this field rather than trusting it), in
+    which case "comparing 3.5 to 3.6" would compare a model with itself.
 
     model defaults to gemini-3.6-flash, current as of this writing and
     confirmed still free-tier-eligible -- but model names in this API
@@ -162,6 +182,8 @@ def gemini_complete_fn(prompt: str, model: str = "gemini-3.6-flash", max_retries
     for attempt in range(max_retries + 1):
         try:
             response = client.models.generate_content(model=model, contents=prompt)
+            if meta is not None:
+                meta["model_version"] = getattr(response, "model_version", None)
             return response.text
         except genai_errors.APIError as e:
             # Catch the SHARED base class, not ClientError specifically --
@@ -192,6 +214,15 @@ def gemini_complete_fn(prompt: str, model: str = "gemini-3.6-flash", max_retries
                     f"https://ai.google.dev/gemini-api/docs/models for the "
                     f"current lineup.\n\nOriginal error: {e}"
                 ) from e
+            if code == 429 and "PerDay" in str(e) and re.search(r"quotaValue['\"]?:\s*['\"]?0(?!\d)", str(e)):
+                # A free-tier limit of ZERO is a different problem from a
+                # spent daily quota: waiting until midnight changes nothing.
+                raise QuotaExhaustedError(
+                    f"Model '{model}' has a free-tier quota of 0 for this "
+                    f"project -- it is not available without a billing-"
+                    f"enabled key. Waiting for the daily reset will not "
+                    f"help.\n\nOriginal error: {e}"
+                ) from e
             if code == 429 and "PerDay" in str(e):
                 # A DAILY quota, not a per-minute rate limit -- confirmed
                 # directly from a real 429 in practice: quotaId
@@ -204,7 +235,7 @@ def gemini_complete_fn(prompt: str, model: str = "gemini-3.6-flash", max_retries
                 # finally failing anyway -- pure wasted time against a
                 # limit no amount of waiting-within-this-run clears. Fail
                 # immediately instead, with the actual constraint named.
-                raise RuntimeError(
+                raise QuotaExhaustedError(
                     f"Daily free-tier quota exhausted for model '{model}' -- "
                     f"this is a PER-DAY limit (resets at midnight Pacific "
                     f"time), not a per-minute one, so retrying within this "
