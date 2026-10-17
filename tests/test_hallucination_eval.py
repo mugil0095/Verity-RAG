@@ -4,9 +4,11 @@ fakes with known behavior (always refuses / invents something / copies an
 irrelevant evidence sentence), run through the REAL pipeline, so every
 assertion is about a property that must hold by construction.
 """
+import copy
 import json
 import os
 import re
+from types import SimpleNamespace
 import subprocess
 import sys
 from pathlib import Path
@@ -156,7 +158,7 @@ def test_grounding_cannot_catch_true_but_irrelevant_evidence(setup, tmp_path):
     report = run_hallucination_eval(completers(tmp_path, copier=copier), n=8, setup=setup, verbose=False)
     U = report["models"]["copier"]["summary_common_set"]["unanswerable"]
     assert U["grounding_missed_of_substantive"]["k"] == U["model_gave_substantive_answer"]["k"] == 8
-    passed_gate = U["n"] - U["end_to_end"]["stopped_by_gate"]
+    passed_gate = U["n"] - U["end_to_end"]["stopped_by_gate"] - U["end_to_end"]["stopped_by_answerability"]
     assert passed_gate >= 1
     assert U["end_to_end"]["escaped_hallucination"]["k"] == passed_gate
     assert "ESCAPED ANSWERS" in format_report(report)
@@ -263,3 +265,84 @@ def test_cli_end_to_end_with_patched_gemini(tmp_path, capsys, monkeypatch):
     assert set(report["models"]) == {"gemini-a", "gemini-b"}
     assert "HALLUCINATION COMPARISON" in capsys.readouterr().out
     assert (tmp_path / "cache" / "gemini-a.jsonl").exists()
+
+
+# ------------------------------------------------- learned guard / answerability
+# Fakes with the same duck-typed surface as verityrag.guard (the real ONNX
+# models are not in the repo): AnswerabilityGate.is_answerable(question,
+# evidence) and LearnedGuard.score(answer, evidence, question).
+
+class NeverAnswerable:
+    def is_answerable(self, question, evidence):
+        return False
+
+
+class FlagsEverything:
+    def score(self, answer, evidence, question=""):
+        return SimpleNamespace(verdict="unsupported", p_hallucinated=0.99)
+
+
+class FlagsNothing:
+    def score(self, answer, evidence, question=""):
+        return SimpleNamespace(verdict="supported", p_hallucinated=0.01)
+
+
+def with_guards(setup, **attrs):
+    """A copy of the shared setup whose agent has the given guard attributes,
+    so one test's fake never leaks into another test's pipeline."""
+    s2 = copy.copy(setup)
+    s2.pipeline = copy.copy(setup.pipeline)
+    s2.pipeline.agent = copy.copy(setup.pipeline.agent)
+    for k, v in attrs.items():
+        setattr(s2.pipeline.agent, k, v)
+    return s2
+
+
+def test_answerability_gate_is_its_own_layer_and_the_model_is_still_called(setup, tmp_path):
+    c = completers(tmp_path, copier=copier)
+    report = run_hallucination_eval(c, n=4, setup=with_guards(setup, answerability=NeverAnswerable()),
+                                    verbose=False)
+    U = report["models"]["copier"]["summary_common_set"]["unanswerable"]["end_to_end"]
+    assert report["answerability_enabled"] is True
+    # Answerability is only consulted for questions the sufficiency gate let through,
+    # so the 4 unanswerable questions split between the two gates and none escape.
+    assert U["stopped_by_gate"] + U["stopped_by_answerability"] == 4
+    assert U["stopped_by_answerability"] >= 1 and U["escaped_hallucination"]["k"] == 0
+    assert c["copier"].api_calls == 8  # generator-only view still gets its reply
+    reasons = {r["gate_reason"] for r in report["records"]}
+    assert reasons == {"sufficiency", "answerability"}
+    assert "answerability gate" in format_report(report)
+
+
+def test_guard_catches_what_grounding_misses(setup, tmp_path):
+    """The copier's irrelevant-but-true sentences pass grounding; a guard that
+    flags them turns every escape into a guard block. Without it they escape."""
+    plain = run_hallucination_eval(completers(tmp_path / "a", copier=copier), n=8, setup=setup, verbose=False)
+    guarded = run_hallucination_eval(
+        completers(tmp_path / "b", copier=copier), n=8,
+        setup=with_guards(setup, answer_guard=FlagsEverything()), verbose=False)
+
+    p = plain["models"]["copier"]["summary_common_set"]["unanswerable"]
+    g = guarded["models"]["copier"]["summary_common_set"]["unanswerable"]
+    assert p["end_to_end"]["escaped_hallucination"]["k"] >= 1
+    assert g["end_to_end"]["escaped_hallucination"]["k"] == 0
+    assert g["end_to_end"]["guard_blocked_substantive"] == p["end_to_end"]["escaped_hallucination"]["k"]
+    assert g["guard_caught_of_missed_by_grounding"]["rate"] == 1.0
+    assert guarded["guard_enabled"] is True and "learned guard caught" in format_report(guarded)
+
+
+def test_guard_that_flags_nothing_changes_nothing(setup, tmp_path):
+    base = run_hallucination_eval(completers(tmp_path / "a", copier=copier), n=4, setup=setup, verbose=False)
+    guarded = run_hallucination_eval(
+        completers(tmp_path / "b", copier=copier), n=4,
+        setup=with_guards(setup, answer_guard=FlagsNothing()), verbose=False)
+    key = lambda r: [(x["question"], x["shown"]) for x in r["records"]]  # noqa: E731
+    assert key(base) == key(guarded)
+
+
+def test_guard_blocked_answer_is_not_counted_as_shown_on_the_answerable_side(setup, tmp_path):
+    report = run_hallucination_eval(
+        completers(tmp_path, copier=copier), n=4,
+        setup=with_guards(setup, answer_guard=FlagsEverything()), verbose=False)
+    answerable = [r for r in report["records"] if r["kind"] == "answerable"]
+    assert answerable and not any(r["shown"] for r in answerable)

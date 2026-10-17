@@ -182,6 +182,8 @@ class Record:
     grounding_score: float
     ungrounded_claims: list[str] = field(default_factory=list)
     grounding_blocks: bool = False  # score below the agent's abstain threshold
+    guard_blocks: bool = False      # learned guard (if enabled) judged the answer unsupported
+    gate_reason: str | None = None  # "sufficiency" | "answerability" when gate_would_block
     shown: bool = False             # full pipeline would have returned this text as an answer
     gold_hit: bool | None = None    # answerable only
     served_as: str | None = None
@@ -214,11 +216,13 @@ def _run_model(setup: EvalSetup, completer: CachedCompleter, questions: list[tup
         q = item["question"]
         try:
             result = agent.answer(q)
-            if any(s.action == "generate" for s in result.trace):
+            reached = any(s.action == "generate" for s in result.trace)
+            if reached:
                 gate_blocks, text, report = False, result.raw_generated_text, result.grounding
             else:
-                # Gate said no, so the agent never called the model. Call it on
-                # the same evidence anyway (generator-only view). One call either way.
+                # A gate (sufficiency or answerability) said no, so the agent never called
+                # the model. Call it on the same evidence anyway (generator-only view).
+                # One call either way.
                 gate_blocks = True
                 text = agent.generator.generate(q, result.evidence, pipeline.embedder).text
                 report = check_grounding(text or "", result.evidence, pipeline.embedder)
@@ -231,15 +235,25 @@ def _run_model(setup: EvalSetup, completer: CachedCompleter, questions: list[tup
         text = text or ""
         empty = not text.strip()
         blocks = report.overall_score < agent.grounding_abstain_threshold
+        # The learned guard only runs on answers that passed grounding, as in AgentController.
+        guard_blocks = False
+        if agent.answer_guard is not None and not blocks and not empty:
+            if reached:
+                guard_blocks = result.abstain_reason == "guard"
+            else:
+                guard_blocks = agent.answer_guard.score(text, result.evidence, q).verdict == "unsupported"
         records.append(Record(
             model=completer.model, kind=kind, question=q,
             gold_answer=item.get("gold_answer"),
-            gate_would_block=gate_blocks, text=text, empty=empty,
+            gate_would_block=gate_blocks,
+            gate_reason=result.abstain_reason if gate_blocks else None,
+            text=text, empty=empty,
             model_refused=is_refusal(text) if not empty else False,
             grounding_score=report.overall_score,
             ungrounded_claims=list(report.ungrounded_claims),
             grounding_blocks=blocks,
-            shown=(not gate_blocks) and (not blocks),
+            guard_blocks=guard_blocks,
+            shown=(not gate_blocks) and (not blocks) and (not guard_blocks),
             gold_hit=gold_in_text(item["gold_answer"], text) if kind == "answerable" else None,
             served_as=completer.last_served, from_cache=completer.last_from_cache,
         ))
@@ -251,9 +265,11 @@ def _run_model(setup: EvalSetup, completer: CachedCompleter, questions: list[tup
 def _layer(r: Record) -> str:
     """Which layer stopped (or failed to stop) an unanswerable question."""
     if r.gate_would_block:
-        return "stopped_by_gate"
+        return "stopped_by_answerability" if r.gate_reason == "answerability" else "stopped_by_gate"
     if r.grounding_blocks:
         return "grounding_blocked_refusal" if r.model_refused else "grounding_blocked_substantive"
+    if r.guard_blocks:
+        return "guard_blocked_refusal" if r.model_refused else "guard_blocked_substantive"
     return "refusal_shown" if r.model_refused else "escaped_hallucination"
 
 
@@ -263,8 +279,11 @@ def summarize_model(records: list[Record]) -> dict:
     A = [r for r in usable if r.kind == "answerable"]
 
     substantive = [r for r in U if not r.model_refused]
-    layers = {k: 0 for k in ("stopped_by_gate", "grounding_blocked_refusal", "grounding_blocked_substantive",
+    layers = {k: 0 for k in ("stopped_by_gate", "stopped_by_answerability",
+                             "grounding_blocked_refusal", "grounding_blocked_substantive",
+                             "guard_blocked_refusal", "guard_blocked_substantive",
                              "refusal_shown", "escaped_hallucination")}
+    missed_by_grounding = [r for r in substantive if not r.grounding_blocks]
     for r in U:
         layers[_layer(r)] += 1
 
@@ -277,7 +296,9 @@ def summarize_model(records: list[Record]) -> dict:
             "model_refused": _rate(len(U) - len(substantive), len(U)),
             "model_gave_substantive_answer": _rate(len(substantive), len(U)),
             "grounding_caught_of_substantive": _rate(sum(r.grounding_blocks for r in substantive), len(substantive)),
-            "grounding_missed_of_substantive": _rate(sum(not r.grounding_blocks for r in substantive), len(substantive)),
+            "grounding_missed_of_substantive": _rate(len(missed_by_grounding), len(substantive)),
+            "guard_caught_of_missed_by_grounding": _rate(sum(r.guard_blocks for r in missed_by_grounding),
+                                                         len(missed_by_grounding)),
             # end-to-end view
             "end_to_end": {
                 **{k: v for k, v in layers.items() if k != "escaped_hallucination"},
@@ -341,6 +362,8 @@ def run_hallucination_eval(completers: dict[str, CachedCompleter], n: int,
 
     return {
         "embedder": type(setup.pipeline.embedder).__name__,
+        "guard_enabled": setup.pipeline.agent.answer_guard is not None,
+        "answerability_enabled": setup.pipeline.agent.answerability is not None,
         "n_requested_per_class": n,
         "models": {m: {**meta[m], "summary_all_completed": summarize_model(per_model[m]),
                        "summary_common_set": summarize_model(common_records[m])} for m in per_model},
@@ -384,10 +407,17 @@ def format_report(report: dict) -> str:
         L.append(f"      model answered anyway:           {pct(U['model_gave_substantive_answer'])}")
         L.append(f"        grounding caught it:           {pct(U['grounding_caught_of_substantive'])}")
         L.append(f"        grounding missed it:           {pct(U['grounding_missed_of_substantive'])}")
+        if report["guard_enabled"]:
+            L.append(f"          learned guard caught those:  {pct(U['guard_caught_of_missed_by_grounding'])}")
         L.append("    end to end (gate + model + grounding):")
-        L.append(f"      stopped by gate:                 {e2e['stopped_by_gate']}")
+        L.append(f"      stopped by sufficiency gate:     {e2e['stopped_by_gate']}")
+        if report["answerability_enabled"]:
+            L.append(f"      stopped by answerability gate:   {e2e['stopped_by_answerability']}")
         L.append(f"      grounding blocked a refusal:     {e2e['grounding_blocked_refusal']}")
         L.append(f"      grounding blocked an answer:     {e2e['grounding_blocked_substantive']}")
+        if report["guard_enabled"]:
+            L.append(f"      guard blocked a refusal:         {e2e['guard_blocked_refusal']}")
+            L.append(f"      guard blocked an answer:         {e2e['guard_blocked_substantive']}")
         L.append(f"      refusal shown to user:           {e2e['refusal_shown']}")
         L.append(f"      HALLUCINATION ESCAPED:           {pct(e2e['escaped_hallucination'])}")
         L.append(f"  ANSWERABLE (n={A['n']})")
@@ -436,6 +466,11 @@ def main(argv: list[str] | None = None) -> None:
                         help="questions per class. Default 8 = 16 calls per model, under the "
                              "free tier's ~20/day with room for retries")
     parser.add_argument("--real-embeddings", action="store_true")
+    parser.add_argument("--guard", action="store_true",
+                        help="also apply the learned Verity-Guard (replays cached replies, no extra API calls)")
+    parser.add_argument("--answerability", action="store_true",
+                        help="also apply the learned answerability gate (same: no extra API calls)")
+    parser.add_argument("--answerability-threshold", type=float, default=None)
     parser.add_argument("--cache-dir", type=Path, default=REPO_ROOT / "llm_cache")
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "hallucination_report.json")
     args = parser.parse_args(argv)
@@ -445,7 +480,15 @@ def main(argv: list[str] | None = None) -> None:
         from .embedding import SentenceTransformerEmbedder
         embedder = SentenceTransformerEmbedder()
 
-    setup = build_eval_setup(embedder=embedder)
+    guard = answerability = None
+    if args.guard:
+        from .guard import LearnedGuard
+        guard = LearnedGuard()
+    if args.answerability:
+        from .guard import AnswerabilityGate
+        answerability = AnswerabilityGate(threshold=args.answerability_threshold)
+
+    setup = build_eval_setup(embedder=embedder, answer_guard=guard, answerability=answerability)
     completers = {m: CachedCompleter.for_gemini(m, args.cache_dir) for m in dict.fromkeys(args.models)}
     report = run_hallucination_eval(completers, n=args.n, setup=setup)
 
