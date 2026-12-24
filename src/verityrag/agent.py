@@ -5,12 +5,20 @@ Implements a bounded ReAct-style control loop rather than a single fixed
 retrieve-then-generate pass:
 
     retrieve -> rerank -> is evidence sufficient?
-        no  -> reformulate query (pseudo-relevance feedback) -> retrieve again (bounded hops)
-        yes -> generate -> check grounding
-                   grounding too low -> either retry with reformulated query (if hops remain)
-                                         or ABSTAIN (refuse to answer) rather than return
-                                         an ungrounded/fabricated-sounding answer
-                   grounding OK      -> return answer + grounding report
+        no  -> reformulate query (pseudo-relevance feedback) -> retrieve again
+               (at most max_hops times, and only while the gate still sees some
+               signal); out of hops or no signal -> ABSTAIN ("sufficiency")
+        yes -> optional learned answerability gate
+                   evidence can't answer the question -> ABSTAIN ("answerability")
+               generate -> check grounding
+                   grounding too low -> ABSTAIN ("grounding") rather than return an
+                                        ungrounded/fabricated-sounding answer; there
+                                        is no retry after a grounding failure
+                   grounding OK      -> optional learned guard (Verity-Guard)
+                                            "unsupported" -> ABSTAIN ("guard")
+                                            otherwise     -> return answer + grounding report
+
+The quoted strings are the values of AgentResult.abstain_reason.
 
 Abstention is a first-class outcome, not an error path: for a trustworthy
 system, "I don't have enough grounded evidence" is a correct answer to a
@@ -62,7 +70,7 @@ class AgentResult:
     # when factually correct)? `answer` alone can't distinguish these --
     # both look identical (None) from the outside.
     raw_generated_text: str | None = None
-    # Why the agent abstained: "sufficiency" | "grounding" | "guard" (None when it answered).
+    # Why the agent abstained: "sufficiency" | "answerability" | "grounding" | "guard" (None when it answered).
     abstain_reason: str | None = None
     guard_p_hallucinated: float | None = None
 
