@@ -261,6 +261,12 @@ still holds for a larger corpus; this one hasn't reached the crossover
 point yet, reported honestly rather than only measured at a scale picked
 to make the swap look good.
 
+## Agent evals
+
+`python -m verityrag.agent_eval` grades the planner, the agent loop and the grounding check with code, so it needs no API key. CI runs the quick mode against a committed baseline and fails when a gated number gets worse. The method, the full results and the limits are in [docs/agent-evals.md](docs/agent-evals.md).
+
+Three findings from a full run change how to read the numbers above. The 77.3% guard rate counts questions whose topic article was left out; of 22 probes asking for a missing fact about a covered topic, 2 were refused. Turning query rewriting off raises the guard rate from 58/75 to 66/75 with answerable accuracy unchanged at 47/75. And the grounding check flagged 0 of 90 changed numbers, 0 of 137 swapped names and 0 of 135 inserted negations.
+
 ## Known limitations
 
 Tracked as an actual backlog in [ROADMAP.md](ROADMAP.md).
@@ -291,6 +297,7 @@ pip install -e .
 python data/build_corpus.py       # rebuild the real eval corpus (SQuAD)
 pytest tests/ -v                  # run the test suite
 python -m verityrag.eval          # full evaluation
+python -m verityrag.agent_eval --quick --check   # agent evals against the baseline
 python scripts/demo_streaming.py  # narrated real-time + hallucination-guard demo
 uvicorn verityrag.api:app --reload
 streamlit run app.py              # recommended for demoing

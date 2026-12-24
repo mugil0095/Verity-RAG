@@ -7,6 +7,10 @@ Backlog for ongoing work, checked off as items land.
   on hallucination") and add its table to the README.
 - React UI over `api.py` showing the plan, each agent's steps, the
   evidence and the abstain reason.
+- Decide what to do about query rewriting: the agent evals show it costs 8
+  refusals in 75 and rescues no answer. Options are `max_hops=0` or a
+  second gate check calibrated on rewritten evidence.
+- Make the grounding check notice a changed number, name or negation.
 
 ## Log
 
@@ -79,3 +83,9 @@ always think, so `anthropic_complete_fn` joins text blocks and sends
 `gemini-3.6-flash`, the old default, is a deprecated alias of 3.8 Flash.
 The Ask tab can pick a model; paid ones are opt-in and limited per day and
 per session.
+
+**2026-12-24** — Added `verityrag.agent_eval`: nine suites graded by code,
+a committed baseline and a CI gate. On 75 answerable and 75 unanswerable
+held-out questions, query rewriting turned 8 refusals into answers, the
+grounding check missed every one-word edit it was given, and 2 of 22
+missing-fact probes were refused. The agent itself is unchanged.
