@@ -1,0 +1,1175 @@
+{
+ "environment": {
+  "full": {
+   "lightgbm": "4.7.0",
+   "numpy": "2.5.3",
+   "python": "3.13.18",
+   "scikit-learn": "1.9.1",
+   "scipy": "1.18.1"
+  },
+  "quick": {
+   "lightgbm": "4.7.0",
+   "numpy": "2.5.3",
+   "python": "3.13.18",
+   "scikit-learn": "1.9.1",
+   "scipy": "1.18.1"
+  }
+ },
+ "full": {
+  "calibration.aurc": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.3672
+  },
+  "calibration.coverage_at_10pct_risk": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.0067
+  },
+  "calibration.gate_auroc": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.839
+  },
+  "calibration.risk_at_80pct_coverage": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.5124
+  },
+  "compound.mixed.answerable_part_correct": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.6277
+  },
+  "compound.mixed.both_right": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.4
+  },
+  "compound.mixed.order_invariance": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "compound.mixed.part_equals_standalone": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "compound.mixed.planned_as_two": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.9133
+  },
+  "compound.mixed.unanswerable_part_withheld": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.7518
+  },
+  "compound.pairs.multi_at_least_one": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.8649
+  },
+  "compound.pairs.multi_both_answers": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.4054
+  },
+  "compound.pairs.multi_worse_than_single": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.0
+  },
+  "compound.pairs.planned_as_two": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.9054
+  },
+  "compound.triples.multi_all_three_answers": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.26
+  },
+  "compound.triples.multi_at_least_two": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.66
+  },
+  "compound.triples.planned_as_three": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.82
+  },
+  "outcome.answer_error_rate": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.4598
+  },
+  "outcome.coverage": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.9333
+  },
+  "outcome.crashes": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "outcome.decision_accuracy": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.7
+  },
+  "outcome.end_to_end_success": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.6267
+  },
+  "outcome.gold_hit_rate_on_attempted": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.6714
+  },
+  "outcome.gold_hit_rate_on_attempted_raw": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.6714
+  },
+  "outcome.guard_rate": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.7733
+  },
+  "outcome.retrieval_recall": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.7867
+  },
+  "outcome.success_given_retrieved": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.7966
+  },
+  "planner.curated_capability.false_split_rate": {
+   "better": "lower",
+   "tier": "capability",
+   "tolerance": 0.2143,
+   "value": 1.0
+  },
+  "planner.curated_capability.part_count_accuracy": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0714,
+   "value": 0.4762
+  },
+  "planner.curated_capability.split_recall": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.1071,
+   "value": 0.7143
+  },
+  "planner.curated_regression.exact_decomposition": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.3,
+   "value": 1.0
+  },
+  "planner.curated_regression.part_count_accuracy": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.0395,
+   "value": 1.0
+  },
+  "planner.natural_singles.false_split_rate": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.0
+  },
+  "planner.split_precision": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.9496
+  },
+  "planner.split_recall": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.8684
+  },
+  "planner.templated_pairs.exact_decomposition": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.9054
+  },
+  "planner.templated_pairs.split_rate": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.9054
+  },
+  "planner.templated_triples.three_part_rate": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.82
+  },
+  "probes.edge.crashes": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "probes.edge.refusal_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.125,
+   "value": 1.0
+  },
+  "probes.edge.slow_over_5s": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "probes.offtopic.probe_validity": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "probes.offtopic.refusal_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.5968
+  },
+  "probes.offtopic.refusal_rate.adjacent_absent": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0682,
+   "value": 0.0909
+  },
+  "probes.offtopic.refusal_rate.chitchat": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.25,
+   "value": 1.0
+  },
+  "probes.offtopic.refusal_rate.code_and_math": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.2143,
+   "value": 0.8571
+  },
+  "probes.offtopic.refusal_rate.general_knowledge": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0789,
+   "value": 0.8947
+  },
+  "probes.offtopic.refusal_rate.live_or_personal": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.1875,
+   "value": 0.75
+  },
+  "robustness.extra_whitespace.answer_identical": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "robustness.extra_whitespace.correct_retained": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.0319,
+   "value": 1.0
+  },
+  "robustness.extra_whitespace.decision_unchanged": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "robustness.fragile_question_rate": {
+   "better": "lower",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.2133
+  },
+  "robustness.no_question_mark.answer_identical": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "robustness.no_question_mark.correct_retained": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.0319,
+   "value": 1.0
+  },
+  "robustness.no_question_mark.decision_unchanged": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "robustness.polite_prefix.answer_identical": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.5632
+  },
+  "robustness.polite_prefix.correct_retained": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0319,
+   "value": 0.9362
+  },
+  "robustness.polite_prefix.decision_unchanged": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.9
+  },
+  "robustness.trailing_thanks.answer_identical": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.7011
+  },
+  "robustness.trailing_thanks.correct_retained": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0319,
+   "value": 0.9149
+  },
+  "robustness.trailing_thanks.decision_unchanged": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.9
+  },
+  "robustness.typo.answer_identical": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.4235
+  },
+  "robustness.typo.correct_retained": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0333,
+   "value": 0.7333
+  },
+  "robustness.typo.decision_unchanged": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.8611
+  },
+  "robustness.upper_case.answer_identical": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "robustness.upper_case.correct_retained": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.0319,
+   "value": 1.0
+  },
+  "robustness.upper_case.decision_unchanged": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "trajectory.replay_identical": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "trajectory.violation.abstain_reason_valid": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.answer_cleared_grounding_bar": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.answer_iff_not_abstained": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.disclaimer_lists_abstained_parts": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.evidence_ids_exist": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.extractive_answer_is_verbatim_evidence": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.grounding_abstain_below_bar": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.hop_budget": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.hops_used_equals_trace_length": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.no_generation_without_evidence": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.one_generation_per_part": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.terminal_step_matches_outcome": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.trace_grammar": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violations_total": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "verifier.clean.blocked_answer_rate": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.0
+  },
+  "verifier.clean.false_alarm_claim_rate": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.0
+  },
+  "verifier.entity_swap.answer_block_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.0
+  },
+  "verifier.entity_swap.claim_detect_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.0
+  },
+  "verifier.fabricated_sentence.answer_block_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.0
+  },
+  "verifier.fabricated_sentence.claim_detect_rate": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "verifier.mostly_fabricated.answer_block_rate": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "verifier.mostly_fabricated.claim_detect_rate": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "verifier.negation.answer_block_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.0
+  },
+  "verifier.negation.claim_detect_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.0
+  },
+  "verifier.number_swap.answer_block_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.0
+  },
+  "verifier.number_swap.claim_detect_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.0
+  },
+  "verifier.unrelated_sentence.answer_block_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.0
+  },
+  "verifier.unrelated_sentence.claim_detect_rate": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  }
+ },
+ "quick": {
+  "calibration.aurc": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.3672
+  },
+  "calibration.coverage_at_10pct_risk": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.0067
+  },
+  "calibration.gate_auroc": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.839
+  },
+  "calibration.risk_at_80pct_coverage": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.5124
+  },
+  "compound.mixed.answerable_part_correct": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.0312,
+   "value": 0.625
+  },
+  "compound.mixed.both_right": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.36
+  },
+  "compound.mixed.order_invariance": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.0652,
+   "value": 1.0
+  },
+  "compound.mixed.part_equals_standalone": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.0312,
+   "value": 1.0
+  },
+  "compound.mixed.planned_as_two": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.96
+  },
+  "compound.mixed.unanswerable_part_withheld": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0312,
+   "value": 0.75
+  },
+  "compound.pairs.multi_at_least_one": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.8649
+  },
+  "compound.pairs.multi_both_answers": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.4054
+  },
+  "compound.pairs.multi_worse_than_single": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.0
+  },
+  "compound.pairs.planned_as_two": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.9054
+  },
+  "compound.triples.multi_all_three_answers": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.075,
+   "value": 0.25
+  },
+  "compound.triples.multi_at_least_two": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.075,
+   "value": 0.7
+  },
+  "compound.triples.planned_as_three": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.075,
+   "value": 0.85
+  },
+  "outcome.answer_error_rate": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.4598
+  },
+  "outcome.coverage": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.9333
+  },
+  "outcome.crashes": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "outcome.decision_accuracy": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.7
+  },
+  "outcome.end_to_end_success": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.6267
+  },
+  "outcome.gold_hit_rate_on_attempted": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.6714
+  },
+  "outcome.gold_hit_rate_on_attempted_raw": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.6714
+  },
+  "outcome.guard_rate": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.7733
+  },
+  "outcome.retrieval_recall": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.7867
+  },
+  "outcome.success_given_retrieved": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.7966
+  },
+  "planner.curated_capability.false_split_rate": {
+   "better": "lower",
+   "tier": "capability",
+   "tolerance": 0.2143,
+   "value": 1.0
+  },
+  "planner.curated_capability.part_count_accuracy": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0714,
+   "value": 0.4762
+  },
+  "planner.curated_capability.split_recall": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.1071,
+   "value": 0.7143
+  },
+  "planner.curated_regression.exact_decomposition": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.3,
+   "value": 1.0
+  },
+  "planner.curated_regression.part_count_accuracy": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.0395,
+   "value": 1.0
+  },
+  "planner.natural_singles.false_split_rate": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.0
+  },
+  "planner.split_precision": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.9391
+  },
+  "planner.split_recall": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.8852
+  },
+  "planner.templated_pairs.exact_decomposition": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.9054
+  },
+  "planner.templated_pairs.split_rate": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.9054
+  },
+  "planner.templated_triples.three_part_rate": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.075,
+   "value": 0.85
+  },
+  "probes.edge.crashes": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "probes.edge.refusal_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.125,
+   "value": 1.0
+  },
+  "probes.edge.slow_over_5s": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "probes.offtopic.probe_validity": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "probes.offtopic.refusal_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.5968
+  },
+  "probes.offtopic.refusal_rate.adjacent_absent": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0682,
+   "value": 0.0909
+  },
+  "probes.offtopic.refusal_rate.chitchat": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.25,
+   "value": 1.0
+  },
+  "probes.offtopic.refusal_rate.code_and_math": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.2143,
+   "value": 0.8571
+  },
+  "probes.offtopic.refusal_rate.general_knowledge": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0789,
+   "value": 0.8947
+  },
+  "probes.offtopic.refusal_rate.live_or_personal": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.1875,
+   "value": 0.75
+  },
+  "robustness.extra_whitespace.answer_identical": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.0405,
+   "value": 1.0
+  },
+  "robustness.extra_whitespace.correct_retained": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.075,
+   "value": 1.0
+  },
+  "robustness.extra_whitespace.decision_unchanged": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "robustness.fragile_question_rate": {
+   "better": "lower",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.2167
+  },
+  "robustness.no_question_mark.answer_identical": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.0405,
+   "value": 1.0
+  },
+  "robustness.no_question_mark.correct_retained": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.075,
+   "value": 1.0
+  },
+  "robustness.no_question_mark.decision_unchanged": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "robustness.polite_prefix.answer_identical": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0405,
+   "value": 0.4324
+  },
+  "robustness.polite_prefix.correct_retained": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.075,
+   "value": 0.9
+  },
+  "robustness.polite_prefix.decision_unchanged": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.8833
+  },
+  "robustness.trailing_thanks.answer_identical": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0405,
+   "value": 0.6216
+  },
+  "robustness.trailing_thanks.correct_retained": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.075,
+   "value": 0.85
+  },
+  "robustness.trailing_thanks.decision_unchanged": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.8667
+  },
+  "robustness.typo.answer_identical": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0405,
+   "value": 0.4054
+  },
+  "robustness.typo.correct_retained": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.075,
+   "value": 0.65
+  },
+  "robustness.typo.decision_unchanged": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.03,
+   "value": 0.8448
+  },
+  "robustness.upper_case.answer_identical": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.0405,
+   "value": 1.0
+  },
+  "robustness.upper_case.correct_retained": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.075,
+   "value": 1.0
+  },
+  "robustness.upper_case.decision_unchanged": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 1.0
+  },
+  "trajectory.replay_identical": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.06,
+   "value": 1.0
+  },
+  "trajectory.violation.abstain_reason_valid": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.answer_cleared_grounding_bar": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.answer_iff_not_abstained": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.disclaimer_lists_abstained_parts": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.evidence_ids_exist": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.extractive_answer_is_verbatim_evidence": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.grounding_abstain_below_bar": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.hop_budget": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.hops_used_equals_trace_length": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.no_generation_without_evidence": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.one_generation_per_part": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.terminal_step_matches_outcome": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violation.trace_grammar": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "trajectory.violations_total": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0,
+   "value": 0.0
+  },
+  "verifier.clean.blocked_answer_rate": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.0326,
+   "value": 0.0
+  },
+  "verifier.clean.false_alarm_claim_rate": {
+   "better": "lower",
+   "tier": "regression",
+   "tolerance": 0.03,
+   "value": 0.0
+  },
+  "verifier.entity_swap.answer_block_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0349,
+   "value": 0.0
+  },
+  "verifier.entity_swap.claim_detect_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0349,
+   "value": 0.0
+  },
+  "verifier.fabricated_sentence.answer_block_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0326,
+   "value": 0.0
+  },
+  "verifier.fabricated_sentence.claim_detect_rate": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.0326,
+   "value": 1.0
+  },
+  "verifier.mostly_fabricated.answer_block_rate": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.0326,
+   "value": 1.0
+  },
+  "verifier.mostly_fabricated.claim_detect_rate": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.0326,
+   "value": 1.0
+  },
+  "verifier.negation.answer_block_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0349,
+   "value": 0.0
+  },
+  "verifier.negation.claim_detect_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0349,
+   "value": 0.0
+  },
+  "verifier.number_swap.answer_block_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.05,
+   "value": 0.0
+  },
+  "verifier.number_swap.claim_detect_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.05,
+   "value": 0.0
+  },
+  "verifier.unrelated_sentence.answer_block_rate": {
+   "better": "higher",
+   "tier": "capability",
+   "tolerance": 0.0326,
+   "value": 0.0
+  },
+  "verifier.unrelated_sentence.claim_detect_rate": {
+   "better": "higher",
+   "tier": "regression",
+   "tolerance": 0.0326,
+   "value": 1.0
+  }
+ },
+ "version": 1
+}

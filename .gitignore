@@ -28,6 +28,9 @@ normalization_sensitivity_check.json
 llm_cache/
 hallucination_report.json
 
+# python -m verityrag.agent_eval writes its report here; the committed baseline is data/agent_eval/baseline.json
+agent_eval_report/
+
 # OS
 .DS_Store
 
