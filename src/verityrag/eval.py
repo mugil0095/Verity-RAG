@@ -41,6 +41,11 @@ daily API quota makes the full ~150-question test set infeasible in one
 day (measured directly in practice: 20 requests/day for a brand-new
 free-tier model on a real account):
          python -m verityrag.eval --real-llm gemini --max-test-questions 8
+Pick the model (default: gemini-3.8-flash):
+         python -m verityrag.eval --real-llm gemini --llm-model gemini-4-argon --max-test-questions 8
+         python -m verityrag.eval --real-llm anthropic --llm-model claude-opus-5-6 --max-test-questions 8
+Compare models on hallucination specifically (separates gate / model /
+grounding, caches every reply): python -m verityrag.hallucination_eval
 """
 from __future__ import annotations
 
@@ -72,6 +77,7 @@ import json
 import random
 import statistics
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from .embedding import Embedder
@@ -94,10 +100,72 @@ def _split(items: list, calib_fraction: float, seed: int) -> tuple[list, list]:
     return items[:n_calib], items[n_calib:]
 
 
+@dataclass
+class EvalSetup:
+    """Everything run_eval() builds before it starts asking test questions.
+    Shared with hallucination_eval.py so that module is GUARANTEED the same
+    corpus, the same calibration/test split (seed 13), and the same trained
+    reranker/gate as the headline eval numbers -- a copy of these steps
+    could drift (a different seed or split would silently make the two
+    sets of numbers incomparable)."""
+    pipeline: VerityRAGPipeline
+    corpus_size: int
+    ingest_time: float
+    calibrated: bool
+    calib_pos: list
+    calib_neg: list
+    test_pos: list
+    test_neg: list
+
+
+def build_eval_setup(use_reranker: bool = True, calibrate: bool = True, verbose: bool = True,
+                     embedder: Embedder | None = None, generator: AnswerGenerator | None = None,
+                     lexical_index: LexicalIndex | None = None,
+                     answer_guard=None, answerability=None) -> EvalSetup:
+    corpus = _load("corpus.json")
+    eval_answerable = _load("eval_answerable.json")
+    eval_unanswerable = _load("eval_unanswerable.json")
+
+    calib_pos, test_pos = _split(eval_answerable, calib_fraction=0.5, seed=13)
+    calib_neg, test_neg = _split(eval_unanswerable, calib_fraction=0.5, seed=13)
+
+    pipeline = VerityRAGPipeline(embedder=embedder, generator=generator, lexical_index=lexical_index,
+                                 answer_guard=answer_guard, answerability=answerability)
+
+    t0 = time.time()
+    pipeline.ingest_documents(corpus)
+    ingest_time = time.time() - t0
+    if verbose:
+        print(f"Ingested {len(corpus)} docs -> {pipeline.index.size()} chunks in {ingest_time:.2f}s")
+
+    if use_reranker:
+        t0 = time.time()
+        trained = pipeline.train_reranker(n_queries=300)
+        if verbose:
+            print(f"Reranker trained: {trained} ({time.time() - t0:.2f}s)")
+
+    calibrated = False
+    if calibrate:
+        t0 = time.time()
+        calibrated = pipeline.calibrate_sufficiency(
+            answerable_questions=[q["question"] for q in calib_pos],
+            unanswerable_questions=[q["question"] for q in calib_neg],
+        )
+        if verbose:
+            print(f"Sufficiency gate calibrated: {calibrated} "
+                  f"(on {len(calib_pos)} pos / {len(calib_neg)} neg calibration examples, "
+                  f"{time.time() - t0:.2f}s)")
+
+    return EvalSetup(pipeline=pipeline, corpus_size=len(corpus), ingest_time=ingest_time,
+                     calibrated=calibrated, calib_pos=calib_pos, calib_neg=calib_neg,
+                     test_pos=test_pos, test_neg=test_neg)
+
+
 def run_eval(use_reranker: bool = True, calibrate: bool = True, verbose: bool = True,
              embedder: Embedder | None = None, generator: AnswerGenerator | None = None,
              lexical_index: LexicalIndex | None = None,
-             max_test_questions: int | None = None, answer_guard=None, answerability=None) -> dict:
+             max_test_questions: int | None = None, llm_model: str | None = None,
+             answer_guard=None, answerability=None) -> dict:
     """`embedder`: defaults to None, which lets VerityRAGPipeline use its own
     default (HashingEmbedder -- fast, no dependencies, no network). Pass an
     explicit embedder (e.g. SentenceTransformerEmbedder()) to evaluate real
@@ -137,48 +205,25 @@ def run_eval(use_reranker: bool = True, calibrate: bool = True, verbose: bool = 
     A smaller sample is less statistically precise than the full set, and
     the report says so explicitly when this is used (see partial_sample
     field below) -- this is not a substitute for the full numbers, it's
-    the realistic option a hard quota actually leaves available."""
-    corpus = _load("corpus.json")
-    eval_answerable = _load("eval_answerable.json")
-    eval_unanswerable = _load("eval_unanswerable.json")
+    the realistic option a hard quota actually leaves available.
 
-    calib_pos, test_pos = _split(eval_answerable, calib_fraction=0.5, seed=13)
-    calib_neg, test_neg = _split(eval_unanswerable, calib_fraction=0.5, seed=13)
+    `llm_model`: label only -- recorded in the report so a saved result says
+    which model produced it. The model itself is chosen when the generator
+    is built (see --llm-model below); this function never calls it directly."""
+    setup = build_eval_setup(use_reranker=use_reranker, calibrate=calibrate, verbose=verbose,
+                             embedder=embedder, generator=generator, lexical_index=lexical_index,
+                             answer_guard=answer_guard, answerability=answerability)
+    pipeline, calibrated, ingest_time = setup.pipeline, setup.calibrated, setup.ingest_time
+    calib_pos, calib_neg, test_pos, test_neg = setup.calib_pos, setup.calib_neg, setup.test_pos, setup.test_neg
 
     full_test_pos_size, full_test_neg_size = len(test_pos), len(test_neg)
     if max_test_questions is not None:
         test_pos = test_pos[:max_test_questions]
         test_neg = test_neg[:max_test_questions]
 
-    pipeline = VerityRAGPipeline(embedder=embedder, generator=generator, lexical_index=lexical_index, answer_guard=answer_guard, answerability=answerability)
-
-    t0 = time.time()
-    pipeline.ingest_documents(corpus)
-    ingest_time = time.time() - t0
-    if verbose:
-        print(f"Ingested {len(corpus)} docs -> {pipeline.index.size()} chunks in {ingest_time:.2f}s")
-
-    if use_reranker:
-        t0 = time.time()
-        trained = pipeline.train_reranker(n_queries=300)
-        if verbose:
-            print(f"Reranker trained: {trained} ({time.time() - t0:.2f}s)")
-
-    calibrated = False
-    if calibrate:
-        t0 = time.time()
-        calibrated = pipeline.calibrate_sufficiency(
-            answerable_questions=[q["question"] for q in calib_pos],
-            unanswerable_questions=[q["question"] for q in calib_neg],
-        )
-        if verbose:
-            print(f"Sufficiency gate calibrated: {calibrated} "
-                  f"(on {len(calib_pos)} pos / {len(calib_neg)} neg calibration examples, "
-                  f"{time.time() - t0:.2f}s)")
-
     # ---- answerable TEST questions (disjoint from calibration set) ----
     attempted, wrongly_abstained, keyword_hits, grounding_scores, latencies = 0, 0, 0, [], []
-    reasons_pos, reasons_neg, guard_ms = {}, {}, []
+    reasons_pos, reasons_neg = {}, {}
     for item in test_pos:
         t0 = time.time()
         result = pipeline.query(item["question"])
@@ -203,8 +248,9 @@ def run_eval(use_reranker: bool = True, calibrate: bool = True, verbose: bool = 
     report = {
         "embedder": type(pipeline.embedder).__name__,
         "generator": pipeline.generator.name,
+        "llm_model": llm_model,
         "lexical_index": type(pipeline.index.lexical_index).__name__,
-        "corpus_docs": len(corpus),
+        "corpus_docs": setup.corpus_size,
         "corpus_chunks": pipeline.index.size(),
         "ingest_time_sec": round(ingest_time, 3),
         "sufficiency_gate_calibrated": calibrated,
@@ -256,6 +302,12 @@ if __name__ == "__main__":
              "see llm_providers.py). Either makes one real API call per query.",
     )
     parser.add_argument(
+        "--llm-model", default=None,
+        help="Model ID for --real-llm (e.g. gemini-3.8-flash). Defaults to the provider's "
+             "default in llm_providers.py. Note the API may alias a retired ID to a "
+             "newer model; hallucination_eval.py records the model actually served.",
+    )
+    parser.add_argument(
         "--max-test-questions", type=int, default=None,
         help="Cap test questions per class (answerable/unanswerable) -- e.g. 8 means "
              "at most 8+8=16 total LLM calls, not the full ~150. For when a real daily "
@@ -287,14 +339,23 @@ if __name__ == "__main__":
         chosen_lexical_index = ElasticsearchLexicalIndex()
 
     chosen_generator = None
+    chosen_model = None
     if args.real_llm == "anthropic":
+        from functools import partial
+
         from .generation import LLMGenerator
-        from .llm_providers import anthropic_complete_fn
-        chosen_generator = LLMGenerator(complete_fn=anthropic_complete_fn)
+        from .llm_providers import DEFAULT_ANTHROPIC_MODEL, anthropic_complete_fn
+        chosen_model = args.llm_model or DEFAULT_ANTHROPIC_MODEL
+        chosen_generator = LLMGenerator(complete_fn=partial(anthropic_complete_fn, model=chosen_model))
     elif args.real_llm == "gemini":
+        from functools import partial
+
         from .generation import LLMGenerator
-        from .llm_providers import gemini_complete_fn
-        chosen_generator = LLMGenerator(complete_fn=gemini_complete_fn)
+        from .llm_providers import DEFAULT_GEMINI_MODEL, gemini_complete_fn
+        chosen_model = args.llm_model or DEFAULT_GEMINI_MODEL
+        chosen_generator = LLMGenerator(complete_fn=partial(gemini_complete_fn, model=chosen_model))
+    elif args.llm_model:
+        parser.error("--llm-model needs --real-llm (the default extractive generator has no model)")
 
     chosen_guard = None
     if args.guard:
@@ -306,5 +367,6 @@ if __name__ == "__main__":
         from .guard import AnswerabilityGate
         chosen_answerability = AnswerabilityGate(threshold=args.answerability_threshold)
 
-    run_eval(answerability=chosen_answerability, answer_guard=chosen_guard, embedder=chosen_embedder, generator=chosen_generator, lexical_index=chosen_lexical_index,
-             max_test_questions=args.max_test_questions)
+    run_eval(answerability=chosen_answerability, answer_guard=chosen_guard, embedder=chosen_embedder,
+             generator=chosen_generator, lexical_index=chosen_lexical_index,
+             max_test_questions=args.max_test_questions, llm_model=chosen_model)

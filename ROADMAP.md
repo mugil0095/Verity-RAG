@@ -3,8 +3,10 @@
 Backlog for ongoing work, checked off as items land.
 
 ## Status
-Nothing currently open — start a new thread below, or see Log for
-context on anything past.
+- Run the live tier comparison (command in the README's "Comparing LLMs
+  on hallucination") and add its table to the README.
+- React UI over `api.py` showing the plan, each agent's steps, the
+  evidence and the abstain reason.
 
 ## Log
 
@@ -68,3 +70,12 @@ threshold 0.90, coverage 93%→85%). The learned guard did NOT help with a
 real LLM generator (AUROC 0.535), documented as a negative result.
 Open: the in-distribution retrain on LLM-generated answers was not
 finished; model weights are not published (rebuild via `scripts/`).
+
+**2026-12-24** — `hallucination_eval` takes Claude and Gemini tiers
+(Fable 5.2, Opus 5.6, Sonnet 5.6, Gemini 4 Argon, 3.8 Flash), prices each
+run from billed tokens and caps spend per model. The Claude 5.6 models
+always think, so `anthropic_complete_fn` joins text blocks and sends
+`effort` instead of reading `content[0]` under `max_tokens=512`.
+`gemini-3.6-flash`, the old default, is a deprecated alias of 3.8 Flash.
+The Ask tab can pick a model; paid ones are opt-in and limited per day and
+per session.

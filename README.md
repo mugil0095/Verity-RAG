@@ -7,8 +7,10 @@
 **Real-time agentic RAG with grounding & hallucination detection.** [Live Link](https://verityrag.streamlit.app/)
 
 VerityRAG ingests documents continuously (no offline reindex step), answers
-questions through a bounded multi-hop retrieval agent, and refuses to answer
-rather than hallucinate when it doesn't have grounded evidence.
+questions through a bounded multi-hop retrieval agent (a planner splits
+two-part questions, see [docs/multi-agent.md](docs/multi-agent.md)), and
+refuses to answer rather than hallucinate when it doesn't have grounded
+evidence.
 
 ```
 Coverage on real answerable questions:        93.3%
@@ -35,7 +37,8 @@ flowchart TB
     end
 
     subgraph query["Agentic Query Loop"]
-        q["question"] --> retrieve["Hybrid Retrieval\nBM25 + cosine"]
+        q["question"] --> plan["Planner\n(splits two-part questions;\neach part runs this loop)"]
+        plan --> retrieve["Hybrid Retrieval\nBM25 + cosine"]
         index -.read.-> retrieve
         retrieve --> rerank["LightGBM Reranker\n(ICT weak supervision)"]
         rerank --> gate{{"Sufficiency Gate\n(calibrated classifier)"}}
@@ -64,6 +67,7 @@ flowchart TB
 | Retrieval | `retrieval.py` | Hybrid lexical + dense search |
 | Reranking | `reranker.py` | LightGBM `LGBMRanker`, ICT weak supervision |
 | Sufficiency | `sufficiency.py` | Calibrated classifier: enough evidence to try? |
+| Planner | `planner.py`, `multi_agent.py` | Splits two-part questions; each part gets its own retrieval, gate, grounding check and optional guard |
 | Agent | `agent.py`, `agent_reformulate.py` | Bounded retrieve/reformulate/generate/ground/abstain loop |
 | Generation | `generation.py`, `llm_providers.py` | Extractive default + pluggable real-LLM generators |
 | Grounding | `grounding.py` | Claim decomposition + evidence matching |
@@ -175,7 +179,7 @@ pipeline = VerityRAGPipeline(generator=LLMGenerator(complete_fn=gemini_complete_
 |---|---|---|
 | Setup | `pip install anthropic`, `ANTHROPIC_API_KEY` | `pip install google-genai`, `GEMINI_API_KEY` |
 | Cost | Small starter credit, then pay-per-token | Genuine free tier, no card needed |
-| Default model | `claude-sonnet-5` | `gemini-3.6-flash` |
+| Default model | `claude-sonnet-5-6` | `gemini-3.8-flash` |
 
 Confirmed working end-to-end against the live Gemini API. First
 small-sample run (n=8+8): hallucination guard **100%**, coverage 50% —
@@ -192,7 +196,42 @@ python -m verityrag.eval --real-llm gemini --max-test-questions 8
 
 Also live in the deployed app: check "Also show a real LLM's answer" on
 the Ask tab to see both generators answer the same question side by
-side, off the exact same retrieved evidence.
+side, off the exact same retrieved evidence. The app offers
+`gemini-3.8-flash` (free tier); paid tiers appear only when the operator
+lists them in `VERITYRAG_PAID_MODELS` and sets the key, and are capped by
+`VERITYRAG_DAILY_USD` (default $1) and `VERITYRAG_SESSION_USD` (default
+$0.15), see `llm_demo.py`.
+
+### Comparing LLMs on hallucination
+
+`python -m verityrag.hallucination_eval` makes one LLM call per question
+and sorts each unanswerable question by the layer that handled it: the
+gate stopped it, the model refused, grounding caught the answer, or it
+escaped. The report gives Wilson 95% intervals and exact McNemar tests,
+the JSON keeps every raw reply, and replies are cached on disk by prompt,
+so a stopped or repeated run never pays twice. Each model is priced from
+its billed tokens (thinking included) and stops at `--max-usd`.
+
+Tiers covered: Claude Fable 5.2, Opus 5.6 and Sonnet 5.6, Gemini 4 Argon
+and 3.8 Flash. IDs and list prices are in `llm_providers.MODEL_CATALOG`
+(checked 2026-12-24; Argon and the Claude models need paid keys).
+
+```
+python -m verityrag.hallucination_eval --n 75 --max-usd 8 --models \
+    claude-fable-5-2 claude-opus-5-6 claude-sonnet-5-6 gemini-4-argon gemini-3.8-flash
+```
+
+Most of the bill is thinking tokens, so run it first with `--n 5` (10
+calls per model, 50 in all; the full run reuses those cached replies).
+The report prints each model's cost; multiply by 15 to size `--max-usd`.
+
+`--guard --answerability` also replay the learned layers on the cached
+replies (no extra calls; needs the Guard weights built by `scripts/`).
+
+Read the numbers with the module docstring's caveats in hand. A
+substantive answer to an unanswerable question departs from the evidence
+and can still be true, and the grounding check scores support by the
+evidence while ignoring relevance.
 
 ## Swapping in Elasticsearch
 
@@ -235,11 +274,13 @@ Tracked as an actual backlog in [ROADMAP.md](ROADMAP.md).
   cost (see above).
 - **Streaming throughput** is bounded by the BM25 rebuild cost described
   above — fine for a trickle of documents, not bulk-loading thousands live.
-- **The live demo's LLM comparison feature shares one Gemini API key
-  across every visitor** — the free tier's daily quota is shared too,
-  not per-visitor. Handled gracefully (a clear error on the LLM side,
-  extractive answer still works) rather than crashing, but it's a real,
-  known constraint of a free-tier key on a public app.
+- **The live demo's LLM comparison feature shares one API key per
+  vendor across every visitor** — the Gemini free tier's daily quota is
+  shared too, not per-visitor. Handled gracefully (a clear error on the
+  LLM side, extractive answer still works) rather than crashing, but it's
+  a real, known constraint of a free-tier key on a public app. The daily
+  spend limit on paid models is held in memory and starts over when the
+  host restarts the app, so a vendor-console limit is the backstop.
 
 ## Running it
 
