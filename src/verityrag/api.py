@@ -14,15 +14,60 @@ useful for calling /ingest and /query by hand without curl/Postman.
 """
 from __future__ import annotations
 
+import json
+import logging
 import os
+from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .pipeline import VerityRAGPipeline
 
-app = FastAPI(title="VerityRAG", version="0.1.0")
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def preload_demo(pipe: VerityRAGPipeline, data_dir: Path | str | None = None) -> dict:
+    """Load the demo corpus, train the reranker and calibrate the sufficiency gate: the same
+    three steps as the Streamlit sidebar (620 SQuAD paragraphs, 200 training queries, 60 answerable
+    and 60 unanswerable questions). Takes about 7 seconds."""
+    folder = Path(data_dir or os.environ.get("VERITYRAG_DATA_DIR") or REPO_ROOT / "data")
+
+    def load(name: str) -> list:
+        return json.loads((folder / name).read_text(encoding="utf-8"))
+
+    corpus = load("corpus.json")
+    answerable, unanswerable = load("eval_answerable.json"), load("eval_unanswerable.json")
+    chunks = pipe.ingest_documents(corpus)
+    reranker_trained = pipe.train_reranker(n_queries=200)
+    gate_calibrated = pipe.calibrate_sufficiency(
+        [q["question"] for q in answerable[:60]], [q["question"] for q in unanswerable[:60]])
+    return {"documents": len(corpus), "chunks": chunks,
+            "reranker_trained": reranker_trained, "gate_calibrated": gate_calibrated}
+
+
+def mount_web_ui(application: FastAPI, dist: Path | str | None = None) -> bool:
+    """Serve the built React app at /ui/ so one process hosts the API and its UI. Does nothing
+    (and returns False) until `npm run build` has produced web/dist/index.html."""
+    folder = Path(dist or os.environ.get("VERITYRAG_WEB_DIST") or REPO_ROOT / "web" / "dist")
+    if not (folder / "index.html").is_file():
+        return False
+    application.mount("/ui", StaticFiles(directory=folder, html=True), name="ui")
+    return True
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    if os.environ.get("VERITYRAG_PRELOAD", "").strip().lower() in ("1", "true", "yes", "demo"):
+        info = preload_demo(pipeline)
+        logging.getLogger("uvicorn.error").info("VerityRAG demo corpus loaded: %s", info)
+    yield
+
+
+app = FastAPI(title="VerityRAG", version="0.1.0", lifespan=_lifespan)
 # Browser front ends call this API cross-origin (the React dev server runs on :5173).
 # Set VERITYRAG_CORS_ORIGINS to a comma-separated list to allow other origins.
 app.add_middleware(
@@ -110,11 +155,12 @@ def root():
         "version": "0.1.0",
         "description": "Real-time agentic RAG with grounding & hallucination detection",
         "docs": "/docs",
+        **({"ui": "/ui/"} if WEB_UI_MOUNTED else {}),
         "endpoints": {
             "POST /ingest": "add a document to the live index",
             "POST /query": "ask a question, get a grounded answer or an explicit abstention",
             "GET /health": "liveness probe",
-            "GET /stats": "index size and reranker status",
+            "GET /stats": "index size, reranker and sufficiency-gate status",
         },
     }
 
@@ -174,5 +220,9 @@ def stats():
     return {
         "index_size": pipeline.index.size(),
         "reranker_trained": pipeline._reranker_model is not None,
+        "gate_calibrated": pipeline.agent.sufficiency_gate.is_calibrated,
         "index_updates_count": pipeline.index.updates_count,
     }
+
+
+WEB_UI_MOUNTED = mount_web_ui(app)
