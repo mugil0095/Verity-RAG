@@ -265,6 +265,19 @@ question get refused, documents stream in live, the same question get
 answered, and a genuinely out-of-domain question stay correctly
 refused). Covered by its own `AppTest`-based test suite.
 
+### React frontend
+
+`web/` holds a Vite, React and TypeScript page over the FastAPI service. It sends a question to `/query` and draws the verdict, the checks that passed or stopped the answer, one lane per part of a split question, each claim's support and the passages behind the answer.
+
+![The web page answering a two-part question: part 1 is answered with its evidence, part 2 is withheld because the documents hold nothing on it](docs/web-ui.png)
+
+```bash
+VERITYRAG_PRELOAD=demo uvicorn verityrag.api:app   # load the corpus, train the reranker, calibrate the gate
+cd web && npm install && npm run dev               # http://localhost:5173
+```
+
+A fresh API has an empty index and an uncalibrated gate, and an uncalibrated gate answers almost any question it holds a passage for, so the demo needs the preload. `npm run build` writes `web/dist`, which the API serves at `/ui/`. Setup, the field-by-field mapping and the test commands are in [web/README.md](web/README.md).
+
 ### Minimal usage
 
 ```python
