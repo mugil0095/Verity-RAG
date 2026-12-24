@@ -89,6 +89,8 @@ class ModelInfo:
     price_note: str = ""
 
 
+PRICES_AS_OF = "2026-12-24"
+
 MODEL_CATALOG: dict[str, ModelInfo] = {m.id: m for m in (
     ModelInfo("claude-fable-5-2", "anthropic", "Claude Fable 5.2", 8.0, 40.0),
     ModelInfo("claude-opus-5-6", "anthropic", "Claude Opus 5.6", 4.0, 20.0,

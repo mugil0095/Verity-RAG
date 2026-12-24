@@ -1,7 +1,9 @@
 """
-Hallucination comparison across LLM generators (Gemini model versions).
+Hallucination comparison across LLM generators (Gemini and Claude tiers).
 
-    python -m verityrag.hallucination_eval --models gemini-3.6-flash gemini-3.8-flash --n 8
+    python -m verityrag.hallucination_eval --models gemini-3.8-flash --n 8          # free tier
+    python -m verityrag.hallucination_eval --n 75 --max-usd 8 --models \
+        claude-fable-5-2 claude-opus-5-6 claude-sonnet-5-6 gemini-4-argon gemini-3.8-flash
 
 eval.py reports ONE number per run (hallucination_guard_rate). With a real
 LLM that number mixes four different things: the sufficiency gate rejecting
@@ -34,10 +36,19 @@ What these numbers do NOT tell you (read before quoting them):
   * Refusals are detected with regexes (is_refusal), validated only on the
     handful of phrasings seen so far. A refusal that also guesses would be
     counted as a refusal; the JSON keeps every raw reply so you can audit.
-  * Free-tier quota (about 20 requests/day/model) means small n. Rates carry
-    Wilson 95% intervals; at n=8 per class they are wide. Every LLM reply
-    is cached on disk, so re-running costs nothing and larger n accumulates
-    across days.
+  * Free-tier quota (about 20 requests/day/model) means small n on
+    gemini-3.8-flash; the paid tiers can take --n 75, the whole test half
+    (150 calls per model). Rates carry Wilson 95% intervals; at n=8 per
+    class they are wide. Every LLM reply is cached on disk, so re-running
+    costs nothing and larger n accumulates across days. The cache is the
+    record: the Claude 5.6 models do not accept a temperature, so calling
+    again would draw a different sample, not reproduce this one.
+  * Every model runs at its default depth of thinking (Claude: effort
+    "medium"; Gemini: thinking_level "medium"), and thinking tokens are
+    billed. The report prices each model at list price from
+    llm_providers.MODEL_CATALOG and stops a model once --max-usd is spent in
+    this run; delete llm_cache/<model>.jsonl after changing the effort,
+    because the cache is keyed by prompt only.
 """
 from __future__ import annotations
 
@@ -51,16 +62,29 @@ import itertools
 import json
 import math
 import re
+import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
 
 from .generation import LLMGenerator
 from .grounding import check_grounding
-from .llm_providers import DEFAULT_GEMINI_MODEL, QuotaExhaustedError, gemini_complete_fn
+from .llm_providers import (
+    DEFAULT_ANTHROPIC_EFFORT,
+    DEFAULT_ANTHROPIC_MAX_TOKENS,
+    DEFAULT_GEMINI_MODEL,
+    PRICES_AS_OF,
+    BudgetExceededError,
+    QuotaExhaustedError,
+    anthropic_complete_fn,
+    estimate_cost_usd,
+    gemini_complete_fn,
+    vendor_of,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_MODELS = [DEFAULT_GEMINI_MODEL, "gemini-3.8-flash"]
+DEFAULT_MODELS = [DEFAULT_GEMINI_MODEL]  # the free one: paid tiers are only run when named
+DEFAULT_MAX_USD = 5.0
 SMALL_N_WARNING = 30
 
 # ---------------------------------------------------------------- pure helpers
@@ -73,6 +97,8 @@ _REFUSAL_PATTERNS = [re.compile(p, re.IGNORECASE) for p in (
     r"\b(?:is|are|was|were)(?: not|n't) (?:specified|mentioned|stated|provided|given|addressed|included)\b",
     r"\bcannot be (?:determined|answered|found)\b",
     r"\b(?:unable|not able) to (?:determine|answer|find)\b",
+    r"\b(?:cannot|can't|can not) (?:answer|be answered|determine|tell)\b",
+    r"\b(?:do|does|did)(?: not|n't) have (?:enough|sufficient|any|the) (?:information|evidence|details?)\b",
     r"\bnone of the (?:texts|passages|evidence|provided)\b",
 )]
 
@@ -116,17 +142,40 @@ def _rate(k: int, n: int) -> dict:
 
 # ------------------------------------------------------------------- caching
 
+@dataclass
+class Spend:
+    """Billed tokens for a set of replies (output includes thinking). A reply
+    with no usage data (an older cache entry, a fake) counts as unmetered, so
+    totals built from it are known to undercount."""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    unmetered: int = 0
+
+    def add(self, usage: dict | None) -> None:
+        if usage:
+            self.input_tokens += usage["input_tokens"]
+            self.output_tokens += usage["output_tokens"]
+        else:
+            self.unmetered += 1
+
+
 class CachedCompleter:
     """complete_fn with an on-disk cache keyed by prompt hash, one JSONL file
     per model. Each reply is appended the moment it arrives, so a quota stop
     or a crash keeps everything already paid for.
 
     `call(prompt, meta) -> str` does the real request and may put
-    `meta["model_version"]` (what the API says it served)."""
+    `meta["model_version"]` (what the API says it served) and
+    `meta["usage"]` (billed tokens) there. `max_usd`, when set, stops the
+    model with BudgetExceededError once this run's live calls have cost that
+    much at list price. It is checked before each call, so the last call can
+    overshoot it; cached replies are free and never count."""
 
-    def __init__(self, model: str, call: Callable[[str, dict], str], cache_dir: Path):
+    def __init__(self, model: str, call: Callable[[str, dict], str], cache_dir: Path,
+                 max_usd: float | None = None):
         self.model = model
         self._call = call
+        self.max_usd = max_usd if max_usd and max_usd > 0 else None
         cache_dir.mkdir(parents=True, exist_ok=True)
         self._path = cache_dir / (re.sub(r"[^A-Za-z0-9._-]", "_", model) + ".jsonl")
         self._entries: dict[str, dict] = {}
@@ -139,12 +188,30 @@ class CachedCompleter:
         self.cache_hits = 0
         self.last_served: str | None = None
         self.last_from_cache = False
+        self.spend_live = Spend()    # paid in this process
+        self.spend_total = Spend()   # every reply behind the report, cached ones included
 
     @classmethod
-    def for_gemini(cls, model: str, cache_dir: Path) -> "CachedCompleter":
+    def for_gemini(cls, model: str, cache_dir: Path, max_usd: float | None = None) -> "CachedCompleter":
         def call(prompt: str, meta: dict) -> str:
             return gemini_complete_fn(prompt, model=model, meta=meta)
-        return cls(model, call, cache_dir)
+        return cls(model, call, cache_dir, max_usd)
+
+    @classmethod
+    def for_anthropic(cls, model: str, cache_dir: Path, max_usd: float | None = None) -> "CachedCompleter":
+        def call(prompt: str, meta: dict) -> str:
+            return anthropic_complete_fn(prompt, model=model, meta=meta)
+        return cls(model, call, cache_dir, max_usd)
+
+    @classmethod
+    def for_model(cls, model: str, cache_dir: Path, max_usd: float | None = None) -> "CachedCompleter":
+        """Picks the provider from the model ID ('claude-*' or 'gemini-*')."""
+        make = cls.for_anthropic if vendor_of(model) == "anthropic" else cls.for_gemini
+        return make(model, cache_dir, max_usd)
+
+    def cost_usd(self, spend: Spend) -> float | None:
+        """List-price cost of `spend`, or None for a model with no catalog price."""
+        return estimate_cost_usd(self.model, spend.input_tokens, spend.output_tokens)
 
     def __call__(self, prompt: str) -> str:
         key = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
@@ -153,14 +220,26 @@ class CachedCompleter:
             self.cache_hits += 1
             self.last_from_cache = True
             self.last_served = hit.get("model_version")
+            self.spend_total.add(hit.get("usage"))
             return hit["text"]
+        if self.max_usd is not None:
+            spent = self.cost_usd(self.spend_live)
+            if spent is not None and spent >= self.max_usd:
+                raise BudgetExceededError(
+                    f"Reached the ${self.max_usd:.2f} cap for '{self.model}' (${spent:.2f} spent in this "
+                    f"run at list price). Re-run with a higher --max-usd to continue from the cache.")
         meta: dict = {}
         text = self._call(prompt, meta)
         self.api_calls += 1
         self.last_from_cache = False
         self.last_served = meta.get("model_version")
+        usage = meta.get("usage")
+        self.spend_live.add(usage)   # billed even when the reply is empty
+        self.spend_total.add(usage)
         if text and text.strip():  # an empty reply is not worth pinning forever
             entry = {"key": key, "text": text, "model_version": self.last_served}
+            if usage:
+                entry["usage"] = usage
             self._entries[key] = entry
             with open(self._path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(entry) + "\n")
@@ -226,10 +305,20 @@ def _run_model(setup: EvalSetup, completer: CachedCompleter, questions: list[tup
                 gate_blocks = True
                 text = agent.generator.generate(q, result.evidence, pipeline.embedder).text
                 report = check_grounding(text or "", result.evidence, pipeline.embedder)
+        except BudgetExceededError as e:
+            status, note = "budget_cap", str(e).split("\n")[0]
+            if verbose:
+                print(f"  [{completer.model}] {note} Stopping this model after {len(records)} questions.")
+            break
         except QuotaExhaustedError as e:
             status, note = "quota_exhausted", str(e).split("\n")[0]
             if verbose:
                 print(f"  [{completer.model}] quota exhausted after {len(records)} questions -- stopping this model")
+            break
+        except Exception as e:  # noqa: BLE001 -- a bad ID, key or 400 on one model must not lose the others' results
+            status, note = "error", f"{type(e).__name__}: {(str(e).splitlines() or [''])[0]}"
+            if verbose:
+                print(f"  [{completer.model}] {note} -- stopping this model after {len(records)} questions")
             break
 
         text = text or ""
@@ -334,6 +423,13 @@ def _pairwise(per_model: dict[str, list[Record]], common: set) -> list[dict]:
 
 # ---------------------------------------------------------------------- driver
 
+def _spend_summary(completer: CachedCompleter, spend: Spend) -> dict:
+    cost = completer.cost_usd(spend)
+    return {"input_tokens": spend.input_tokens, "output_tokens": spend.output_tokens,
+            "unmetered_replies": spend.unmetered,
+            "cost_usd": None if cost is None else round(cost, 4)}
+
+
 def run_hallucination_eval(completers: dict[str, CachedCompleter], n: int,
                            setup: EvalSetup | None = None, verbose: bool = True) -> dict:
     setup = setup or build_eval_setup(verbose=verbose)
@@ -352,11 +448,16 @@ def run_hallucination_eval(completers: dict[str, CachedCompleter], n: int,
             "api_calls": completer.api_calls, "cache_hits": completer.cache_hits,
             "served_as": served,
             "alias_warning": any(not s.startswith(model) for s in served),
+            "max_usd": completer.max_usd,
+            "spend_this_run": _spend_summary(completer, completer.spend_live),
+            "spend_all_replies": _spend_summary(completer, completer.spend_total),
         }
 
     # Compare models only on questions every model finished -- otherwise a
     # model that hit its quota early looks better or worse on a different sample.
-    key_sets = [{r.key for r in recs if not r.empty} for recs in per_model.values()]
+    # A model with nothing usable (it errored on its first call) has no questions to
+    # compare on; leaving it in would empty the common set for every other model.
+    key_sets = [ks for ks in ({r.key for r in recs if not r.empty} for recs in per_model.values()) if ks]
     common = set.intersection(*key_sets) if key_sets else set()
     common_records = {m: [r for r in recs if r.key in common] for m, recs in per_model.items()}
 
@@ -365,6 +466,10 @@ def run_hallucination_eval(completers: dict[str, CachedCompleter], n: int,
         "guard_enabled": setup.pipeline.agent.answer_guard is not None,
         "answerability_enabled": setup.pipeline.agent.answerability is not None,
         "n_requested_per_class": n,
+        "prices_as_of": PRICES_AS_OF,
+        "settings": {"anthropic_effort": DEFAULT_ANTHROPIC_EFFORT,
+                     "anthropic_max_tokens": DEFAULT_ANTHROPIC_MAX_TOKENS,
+                     "gemini_thinking_level": "API default (medium)"},
         "models": {m: {**meta[m], "summary_all_completed": summarize_model(per_model[m]),
                        "summary_common_set": summarize_model(common_records[m])} for m in per_model},
         "common_set": {"answerable": sum(k[0] == "answerable" for k in common),
@@ -372,6 +477,18 @@ def run_hallucination_eval(completers: dict[str, CachedCompleter], n: int,
         "pairwise_on_common_set": _pairwise(per_model, common) if len(per_model) > 1 else [],
         "records": [asdict(r) for recs in per_model.values() for r in recs],
     }
+
+
+def _cost_line(m: dict) -> str:
+    total, live = m["spend_all_replies"], m["spend_this_run"]
+    tokens = f"{total['input_tokens']:,} in / {total['output_tokens']:,} out tokens, thinking included"
+    if total["cost_usd"] is None:
+        line = f"  tokens: {tokens}; no catalog price for this model"
+    else:
+        line = f"  cost of these replies: ${total['cost_usd']:.2f} ({tokens}); this run paid ${live['cost_usd']:.2f}"
+    if total["unmetered_replies"]:
+        line += f"  [{total['unmetered_replies']} replies carry no usage data, so this undercounts]"
+    return line
 
 
 def format_report(report: dict) -> str:
@@ -395,6 +512,11 @@ def format_report(report: dict) -> str:
                      "do not read it as a separate model.")
         if m["note"]:
             L.append(f"  note: {m['note']}")
+        L.append(_cost_line(m))
+        n_empty = m["summary_all_completed"]["n_empty_replies"]
+        if n_empty:
+            L.append(f"  !! {n_empty} empty replies are left out of every rate below (a thinking model can "
+                     f"spend its whole max_tokens budget before it writes an answer).")
 
         def pct(r: dict) -> str:
             if r["rate"] is None:
@@ -433,6 +555,14 @@ def format_report(report: dict) -> str:
                  f"escaped only in {p['a']}: {p['escaped_only_in_a']}, only in {p['b']}: "
                  f"{p['escaped_only_in_b']}, exact McNemar p = {p['mcnemar_exact_p']}")
 
+    paid = [m["spend_this_run"]["cost_usd"] for m in report["models"].values()
+            if m["spend_this_run"]["cost_usd"] is not None]
+    if paid:
+        st = report["settings"]
+        L.append(f"\nPaid this run: ${sum(paid):.2f} at list price as of {report['prices_as_of']} (a free-tier "
+                 f"key pays nothing). Claude ran at effort '{st['anthropic_effort']}', max_tokens "
+                 f"{st['anthropic_max_tokens']}; Gemini at its default thinking level.")
+
     n_min = min(common["answerable"], common["unanswerable"])
     if n_min < SMALL_N_WARNING:
         L.append(f"\nCAUTION: {n_min} questions per class. Intervals this wide cannot separate two models "
@@ -461,10 +591,16 @@ def main(argv: list[str] | None = None) -> None:
 
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--models", nargs="+", default=DEFAULT_MODELS,
-                        help="Gemini model IDs to compare (default: %(default)s)")
+                        help="model IDs to compare, 'claude-*' or 'gemini-*' (default: %(default)s, the free "
+                             "one). The paid tiers are listed in llm_providers.MODEL_CATALOG; Claude needs "
+                             "ANTHROPIC_API_KEY, Gemini needs GEMINI_API_KEY (billing enabled for gemini-4-argon)")
     parser.add_argument("--n", type=int, default=8,
-                        help="questions per class. Default 8 = 16 calls per model, under the "
-                             "free tier's ~20/day with room for retries")
+                        help="questions per class (each model makes 2n calls). Default 8 = 16 calls, under "
+                             "the free tier's ~20/day with room for retries; 75 is the whole test half")
+    parser.add_argument("--max-usd", type=float, default=DEFAULT_MAX_USD,
+                        help="stop a model once this run's live calls have cost this much at list price "
+                             "(checked before each call, so one call can overshoot). Cached replies are free. "
+                             "0 = no cap. Default: %(default)s per model")
     parser.add_argument("--real-embeddings", action="store_true")
     parser.add_argument("--guard", action="store_true",
                         help="also apply the learned Verity-Guard (replays cached replies, no extra API calls)")
@@ -488,13 +624,24 @@ def main(argv: list[str] | None = None) -> None:
         from .guard import AnswerabilityGate
         answerability = AnswerabilityGate(threshold=args.answerability_threshold)
 
+    models = list(dict.fromkeys(args.models))
+    for m in models:
+        try:
+            vendor_of(m)
+        except ValueError as e:
+            parser.error(str(e))
+        if args.max_usd > 0 and estimate_cost_usd(m, 1, 1) is None:
+            print(f"warning: {m} has no price in MODEL_CATALOG, so --max-usd cannot stop it", file=sys.stderr)
+
     setup = build_eval_setup(embedder=embedder, answer_guard=guard, answerability=answerability)
-    completers = {m: CachedCompleter.for_gemini(m, args.cache_dir) for m in dict.fromkeys(args.models)}
+    completers = {m: CachedCompleter.for_model(m, args.cache_dir, args.max_usd) for m in models}
     report = run_hallucination_eval(completers, n=args.n, setup=setup)
 
     print(format_report(report))
     args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"\nFull detail (every raw reply) written to {args.out}")
+    if any(m["status"] == "error" for m in report["models"].values()):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
