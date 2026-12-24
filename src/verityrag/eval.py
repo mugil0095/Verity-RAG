@@ -41,8 +41,9 @@ daily API quota makes the full ~150-question test set infeasible in one
 day (measured directly in practice: 20 requests/day for a brand-new
 free-tier model on a real account):
          python -m verityrag.eval --real-llm gemini --max-test-questions 8
-Pick the model (default: gemini-3.6-flash):
-         python -m verityrag.eval --real-llm gemini --llm-model gemini-3.8-flash --max-test-questions 8
+Pick the model (default: gemini-3.8-flash):
+         python -m verityrag.eval --real-llm gemini --llm-model gemini-4-argon --max-test-questions 8
+         python -m verityrag.eval --real-llm anthropic --llm-model claude-opus-5-6 --max-test-questions 8
 Compare models on hallucination specifically (separates gate / model /
 grounding, caches every reply): python -m verityrag.hallucination_eval
 """
