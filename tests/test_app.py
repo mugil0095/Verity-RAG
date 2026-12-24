@@ -189,8 +189,9 @@ def test_llm_comparison_shows_both_results_when_enabled(monkeypatch):
     assert not at.exception
     subheaders = [h.value for h in at.subheader]
     assert "Extractive (default)" in subheaders
-    assert "Real LLM (Gemini)" in subheaders
+    assert "Real LLM (Gemini 3.8 Flash)" in subheaders
     mock_client.models.generate_content.assert_called_once()
+    assert not at.selectbox  # one model on offer: nothing to choose
 
 
 def test_llm_comparison_handles_failure_gracefully(monkeypatch):
@@ -218,6 +219,76 @@ def test_llm_comparison_handles_failure_gracefully(monkeypatch):
     assert "Extractive (default)" in subheaders  # still rendered despite the LLM side failing
     error_messages = [e.value for e in at.error]
     assert any("LLM comparison unavailable" in msg for msg in error_messages)
+
+def _claude_message(text, tokens=(900, 400)):
+    """A real SDK response (thinking block first, as the 5.6 models send it)."""
+    from anthropic.types import Message, TextBlock, ThinkingBlock, Usage
+    return Message(id="msg_test", type="message", role="assistant", model="claude-sonnet-5-6",
+                   content=[ThinkingBlock(type="thinking", thinking="", signature="sig"),
+                            TextBlock(type="text", text=text, citations=None)],
+                   stop_reason="end_turn", stop_sequence=None,
+                   usage=Usage(input_tokens=tokens[0], output_tokens=tokens[1]))
+
+
+def _ask_tesla_with_both_keys(monkeypatch, paid_models="claude-sonnet-5-6", **env):
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-fake-test-key")
+    if paid_models:
+        monkeypatch.setenv("VERITYRAG_PAID_MODELS", paid_models)
+    else:
+        monkeypatch.delenv("VERITYRAG_PAID_MODELS", raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    at = AppTest.from_file(str(APP_PATH))
+    at.run(timeout=30)
+    [b for b in at.sidebar.button if b.label == "Load corpus + train reranker"][0].click().run(timeout=60)
+    assert not at.exception, f"App crashed after loading corpus: {at.exception}"
+    return at
+
+
+def test_paid_models_stay_hidden_until_the_operator_names_them(monkeypatch):
+    at = _ask_tesla_with_both_keys(monkeypatch, paid_models=None)
+    assert not at.selectbox  # both keys are set, yet only the free model is on offer
+
+
+def test_operator_named_paid_model_can_be_picked_and_its_cost_is_booked(monkeypatch):
+    from verityrag.llm_demo import SESSION_KEY
+
+    at = _ask_tesla_with_both_keys(monkeypatch)
+    [c for c in at.checkbox if "LLM" in c.label][0].set_value(True).run(timeout=30)  # enables the picker
+    picker = at.selectbox(key="ask_llm_model")
+    assert picker.options == ["Gemini 3.8 Flash (free)", "Claude Sonnet 5.6 ($2 in / $10 out per M tokens)"]
+    picker.select_index(1)
+    at.text_input(key="ask_question").set_value("What is Nikola Tesla known for?")
+
+    client = MagicMock()
+    client.messages.create.return_value = _claude_message("Tesla contributed major advances to AC systems.")
+    with patch("anthropic.Anthropic", return_value=client):
+        [b for b in at.button if b.label == "Ask"][0].click().run(timeout=30)
+
+    assert not at.exception
+    assert "Real LLM (Claude Sonnet 5.6)" in [h.value for h in at.subheader]
+    assert any("Paid model" in c.value and r"of \$1.00 used" in c.value for c in at.caption)  # $ escaped: no LaTeX
+    client.messages.create.assert_called_once()
+    assert client.messages.create.call_args.kwargs["model"] == "claude-sonnet-5-6"
+    assert at.session_state[SESSION_KEY] == pytest.approx((900 * 2 + 400 * 10) / 1e6)
+
+
+def test_a_spent_budget_blocks_the_paid_call_before_it_reaches_the_api(monkeypatch):
+    at = _ask_tesla_with_both_keys(monkeypatch, VERITYRAG_DAILY_USD="0")
+    [c for c in at.checkbox if "LLM" in c.label][0].set_value(True).run(timeout=30)
+    at.selectbox(key="ask_llm_model").select_index(1)
+    at.text_input(key="ask_question").set_value("What is Nikola Tesla known for?")
+
+    client = MagicMock()
+    with patch("anthropic.Anthropic", return_value=client):
+        [b for b in at.button if b.label == "Ask"][0].click().run(timeout=30)
+
+    assert not at.exception
+    assert "Extractive (default)" in [h.value for h in at.subheader]  # the real answer is still shown
+    assert any("LLM comparison unavailable" in e.value and "budget" in e.value for e in at.error)
+    client.messages.create.assert_not_called()
+
 
 def test_conversation_tab_carries_context_into_retrieval():
     """The actual point of this feature: a short, ambiguous follow-up

@@ -38,30 +38,38 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 from verityrag import VerityRAGPipeline  # noqa: E402
 from verityrag.streaming import LiveDocumentStream  # noqa: E402
+from verityrag.llm_demo import SpendGuard, available_models, guarded_complete_fn  # noqa: E402
 from verityrag.usage_tracker import log_input  # noqa: E402
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
 st.set_page_config(page_title="VerityRAG", page_icon="🔎", layout="wide")
 
-# gemini_complete_fn (llm_providers.py) reads GEMINI_API_KEY from
-# os.environ -- it predates this app and is also used from the CLI,
-# where that's the natural place to look. Streamlit's own secrets
+# gemini_complete_fn / anthropic_complete_fn (llm_providers.py) read their
+# keys from os.environ -- they predate this app and are also used from the
+# CLI, where that's the natural place to look. Streamlit's own secrets
 # mechanism (st.secrets) is separate from os.environ by default, so this
 # bridges the two rather than modifying the already-tested library
-# function to know about Streamlit specifically. st.secrets.get() itself
-# raises StreamlitSecretNotFoundError (not just returning None) when no
+# functions to know about Streamlit specifically. The same goes for the
+# comparison's settings (llm_demo.py): VERITYRAG_PAID_MODELS (which paid
+# models visitors may pick; none by default), VERITYRAG_DAILY_USD and
+# VERITYRAG_SESSION_USD (spend limits). st.secrets.get() itself raises
+# StreamlitSecretNotFoundError (not just returning None) when no
 # secrets.toml exists at all -- confirmed directly, not assumed -- so
 # this needs the same try/except usage_tracker.py's _get_secret() already
 # uses for exactly this reason. Silently does nothing if no secret is
 # configured -- same "optional feature, not core to the app working"
 # principle as usage_tracker.py's GITHUB_TOKEN handling.
-try:
-    _gemini_secret = st.secrets.get("GEMINI_API_KEY")
-except Exception:
-    _gemini_secret = None
-if _gemini_secret and not os.environ.get("GEMINI_API_KEY"):
-    os.environ["GEMINI_API_KEY"] = _gemini_secret
+for _name in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY",
+              "VERITYRAG_PAID_MODELS", "VERITYRAG_DAILY_USD", "VERITYRAG_SESSION_USD"):
+    try:
+        _secret = st.secrets.get(_name)
+    except Exception:
+        _secret = None
+    if isinstance(_secret, (list, tuple)):  # a TOML list of model IDs
+        _secret = ",".join(str(x) for x in _secret)
+    if _secret not in (None, "") and not os.environ.get(_name):
+        os.environ[_name] = str(_secret)
 
 
 # ----------------------------------------------------------------------
@@ -77,11 +85,19 @@ pipeline = _get_shared_pipeline()
 st.session_state.pipeline = pipeline  # same shared object, exposed for introspection/testing
 
 
-def _llm_comparison_available() -> bool:
-    return bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+def _no_math(text: str) -> str:
+    """st.error/st.caption render markdown, where two dollar signs in one text
+    turn what lies between them into a LaTeX formula; escape them."""
+    return text.replace("$", "\\$")
 
 
-def _build_llm_comparison_agent():
+@st.cache_resource
+def _get_spend_guard() -> SpendGuard:
+    """One guard for every visitor: the daily limit is shared, so it cannot be per-session."""
+    return SpendGuard.from_env()
+
+
+def _build_llm_comparison_agent(model: str):
     """Shares the main pipeline's expensive, already-loaded resources
     (index, embedder, reranker, sufficiency gate) -- only the generator
     differs. Deliberately NOT cached: the reranker and sufficiency gate
@@ -93,12 +109,11 @@ def _build_llm_comparison_agent():
     so building it fresh on every call is the simpler, correct choice."""
     from verityrag.agent import AgentController
     from verityrag.generation import LLMGenerator
-    from verityrag.llm_providers import gemini_complete_fn
 
     return AgentController(
         index=pipeline.index,
         embedder=pipeline.embedder,
-        generator=LLMGenerator(complete_fn=gemini_complete_fn),
+        generator=LLMGenerator(complete_fn=guarded_complete_fn(model, _get_spend_guard(), st.session_state)),
         reranker_model=pipeline.agent.reranker_model,
         sufficiency_gate=pipeline.agent.sufficiency_gate,
         max_hops=pipeline.agent.max_hops,
@@ -264,13 +279,25 @@ with tab_ask:
         "Question", placeholder="e.g. What is Nikola Tesla known for?", key="ask_question", max_chars=500
     )
 
+    llm_models = available_models()
     compare_with_llm = st.checkbox(
-        "Also show a real LLM's answer (Gemini) side-by-side — same retrieved evidence, "
+        "Also show a real LLM's answer side-by-side — same retrieved evidence, "
         "different generator, showcases this project's actual grounding/hallucination thesis",
-        disabled=not _llm_comparison_available(),
-        help=None if _llm_comparison_available() else
+        disabled=not llm_models,
+        help=None if llm_models else
              "Needs a GEMINI_API_KEY configured in this app's secrets to enable.",
     )
+    llm_choice = llm_models[0] if llm_models else None
+    if len(llm_models) > 1:
+        llm_choice = st.selectbox(
+            "Model", llm_models, key="ask_llm_model", disabled=not compare_with_llm,
+            format_func=lambda m: f"{m.label} (free)" if m.free_tier else
+                                  f"{m.label} (${m.input_usd_per_mtok:g} in / ${m.output_usd_per_mtok:g} out per M tokens)",
+        )
+        if compare_with_llm and not llm_choice.free_tier:
+            guard = _get_spend_guard()
+            st.caption(f"Paid model. The demo's budget for paid models today: "
+                       f"\\${guard.spent_today:.2f} of \\${guard.daily_usd:.2f} used.")
     ask_clicked = st.button("Ask", type="primary")
 
     if ask_clicked and question.strip():
@@ -291,13 +318,14 @@ with tab_ask:
                 _render_result(result, container=col_extractive)
 
             with col_llm:
-                st.subheader("Real LLM (Gemini)")
+                st.subheader(f"Real LLM ({llm_choice.label})")
                 try:
-                    with st.spinner("Calling Gemini..."):
-                        llm_agent = _build_llm_comparison_agent()
+                    with st.spinner(f"Calling {llm_choice.label}..."):
+                        llm_agent = _build_llm_comparison_agent(llm_choice.id)
                         llm_result = llm_agent.answer(question)
                     _render_result(llm_result, container=col_llm)
                     log_payload["llm_comparison"] = {
+                        "model": llm_choice.id,
                         "abstained": llm_result.abstained,
                         "answer": llm_result.answer,
                         "grounding_score": llm_result.grounding.overall_score if llm_result.grounding else None,
@@ -311,8 +339,8 @@ with tab_ask:
                     # app -- a visitor should still get their real,
                     # working extractive answer on the left even if the
                     # LLM side fails for any reason, not a crashed page.
-                    col_llm.error(f"LLM comparison unavailable right now: {e}")
-                    log_payload["llm_comparison_error"] = str(e)
+                    col_llm.error(_no_math(f"LLM comparison unavailable right now: {e}"))
+                    log_payload["llm_comparison_error"] = f"{llm_choice.id}: {e}"
 
         else:
             _render_result(result)
