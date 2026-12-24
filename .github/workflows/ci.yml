@@ -39,6 +39,39 @@ jobs:
       - name: Run full evaluation report (default embedder)
         run: python -m verityrag.eval
 
+  agent-evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -e .
+
+      - name: Run the agent evals against the committed baseline (uses the committed data files, no download)
+        run: python -m verityrag.agent_eval --quick --check --out agent_eval_report
+
+      - name: Show the report on the run page
+        if: always()
+        run: |
+          if [ -f agent_eval_report/report.md ]; then cat agent_eval_report/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Keep the report and the failed tasks
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-eval-report
+          path: agent_eval_report/
+
   real-embeddings-live-check:
     runs-on: ubuntu-latest
     continue-on-error: true
