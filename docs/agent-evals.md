@@ -55,17 +55,21 @@ The baseline records the Python and library versions it was made on. When a chec
 
 The numbers come from a full run on the default stack: hashing embedder, extractive generator, calibrated gate, 75 answerable and 75 unanswerable held-out questions. Intervals are 95% Wilson.
 
-### The rewrite loop costs refusals and rescues nothing
+### The rewrite loop trades refusals for answers
 
-The ablation turns the loop off (`max_hops=0`) and pairs every decision with the default's. Answerable accuracy is 47/75 both ways, and no question changes in either direction. The guard rate goes from 58/75 (77.3%) to 66/75 (88.0%): 8 unanswerable questions are refused without the loop and answered with it, none go the other way (exact McNemar p = 0.008). Of 1,467 default-path transcripts, 101 (6.9%) contain a rewrite.
+On seed 13, the split behind the other numbers here, the ablation makes rewriting look like pure cost. Turning it off (`max_hops=0`) keeps answerable accuracy at 47/75 and raises the guard rate from 58/75 (77.3%) to 66/75 (88.0%), with exact McNemar p = 0.008. Of 1,467 default-path transcripts, 101 (6.9%) contain a rewrite.
+
+`scripts/split_sensitivity.py` repeats the comparison over calibration seeds 1 to 20. Rewriting rescues at least one answer on 16 of them, so seed 13 sits in a minority of 4. Summed over the 20 splits, whose test halves overlap, it rescues 45 answers, loses none and gives up 93 refusals. An average split trades 4.65 refusals for 2.25 right answers. Whether that trade is worth it depends on which error costs more to a user, so the agent keeps its default of `max_hops=2`.
 
 A transcript shows the mechanism. "What person argues that civil disobedience is used to describe everything?" scores 0.115 on the first retrieval and is refused. The loop then appends terms from the best chunk it found and searches for "person argues that civil disobedience used first commercial steam powered". That query matches the Steam_engine article at 0.244, the gate passes it with p = 0.89, and the extractive generator answers from a passage about steam. `pipeline.calibrate_sufficiency` fits the gate on first-hop evidence only, so it probably scores rewritten evidence it never saw.
 
-The README's fix for unconditional rewriting (guard 9.3% to 77.3%) removed most of the damage, and this is what is left. `max_hops=1` makes the same decisions as the default on every task, so the second rewrite never matters. Neither change is in this branch.
+On seed 13, `max_hops=1` makes the same decisions as the default on every task, so the second rewrite never matters there. The other splits weren't checked for it.
 
 ### What the 77.3% guard rate measures
 
 The calibrated gate does all the refusing. The shipped uncalibrated gate withholds 0 of the 75 unanswerable questions, and the calibrated one withholds 58 (McNemar p = 7e-18). Those 75 questions come from topics whose article was left out of the corpus. A question about a topic the corpus covers that asks for a fact it lacks is a different problem: the 22 such probes are withheld 2 times (9.1%, interval 3-28%). The other 40 off-topic probes are withheld 35 times (87.5%). So 77.3% holds for a missing topic and overstates the missing-fact case, where 20 of 22 probes got an answer from the nearest passage.
+
+The split moves these headline numbers a lot. Across the 20 seeds the guard rate runs from 46/75 to 67/75 (median 56), answerable accuracy from 41/75 to 55/75 (median 46), and missing-fact refusals from 0/22 to 5/22 (median 1). Seed 13's 58/75 is one draw from that range, and the test halves of different seeds overlap.
 
 ### Where the answerable misses come from
 
@@ -107,7 +111,7 @@ The data is 12 SQuAD articles. The README says some thresholds were chosen while
 
 The verifier edits are synthetic and one per answer. `hallucination_eval.py` covers real model output. The ablation runs each variant once with fixed seeds, so it measures nothing about variance across training seeds.
 
-The baseline was made on one machine (Python 3.13, lightgbm 4.7.0). CI uses Python 3.12 and unpinned libraries, and the first CI run may differ from the baseline by a point or two. If it does, download the `agent-eval-report` artifact, check the stack line, and regenerate the baseline from that run.
+The baseline was made on one machine (Python 3.13, lightgbm 4.7.0). The quick gate also passed there on Python 3.12 with scikit-learn 1.10.0 and numpy 2.5.5, with 0 of 96 metrics moved. CI's libraries are unpinned, so a later release can still move a number. If it does, download the `agent-eval-report` artifact, check the stack line, and regenerate the baseline from that run.
 
 ## Adding to it
 

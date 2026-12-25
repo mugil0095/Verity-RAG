@@ -7,9 +7,8 @@ Backlog for ongoing work, checked off as items land.
   on hallucination") and add its table to the README.
 - React UI over `api.py` showing the plan, each agent's steps, the
   evidence and the abstain reason.
-- Decide what to do about query rewriting: the agent evals show it costs 8
-  refusals in 75 and rescues no answer. Options are `max_hops=0` or a
-  second gate check calibrated on rewritten evidence.
+- Try a gate check calibrated on rewritten evidence. Over 20 splits query
+  rewriting rescues 45 answers and gives up 93 refusals.
 - Make the grounding check notice a changed number, name or negation.
 
 ## Log
@@ -86,6 +85,11 @@ per session.
 
 **2026-12-24** — Added `verityrag.agent_eval`: nine suites graded by code,
 a committed baseline and a CI gate. On 75 answerable and 75 unanswerable
-held-out questions, query rewriting turned 8 refusals into answers, the
-grounding check missed every one-word edit it was given, and 2 of 22
-missing-fact probes were refused. The agent itself is unchanged.
+held-out questions, the grounding check missed every one-word edit it was
+given and 2 of 22 missing-fact probes were refused. The agent itself is
+unchanged.
+
+**2026-12-25** — Added `scripts/split_sensitivity.py`. The first reading of
+the rewrite ablation (8 refusals lost, nothing rescued) came from seed 13,
+one of 4 splits in 20 where rewriting rescues no answer. The guard rate
+runs from 46/75 to 67/75 across splits.
