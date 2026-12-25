@@ -1,3 +1,5 @@
+import pytest
+
 from verityrag.embedding import HashingEmbedder
 from verityrag.grounding import check_grounding
 
@@ -94,3 +96,33 @@ def test_best_evidence_chunk_id_maps_sub_sentence_match_back_to_parent_chunk():
     report = check_grounding(answer, evidence, EMBEDDER)
     assert report.claims[0].is_grounded is True
     assert report.claims[0].best_evidence_chunk_id == "multi-sentence-chunk"
+
+TWO_FACTS = (
+    "Tesla was born on 10 July 1856 in Smiljan.",
+    "Tesla contributed to the design of the modern alternating current electricity supply system.",
+)
+
+
+@pytest.mark.parametrize("answer", [
+    pytest.param("1. {}\n2. {}".format(*TWO_FACTS), id="one item per line"),
+    pytest.param("1. {} 2. {}".format(*TWO_FACTS), id="items on one line"),
+])
+def test_numbers_of_a_numbered_list_are_not_claims(answer):
+    report = check_grounding(answer, EVIDENCE, EMBEDDER)
+    assert [c.claim for c in report.claims] == list(TWO_FACTS)
+    assert report.overall_score == 1.0
+
+
+def test_list_number_is_dropped_when_the_first_one_stays_with_the_intro_line():
+    answer = "The evidence says two things:\n1. {}\n2. {}".format(*TWO_FACTS)
+    claims = [c.claim for c in check_grounding(answer, EVIDENCE, EMBEDDER).claims]
+    assert "2." not in claims
+    assert claims[-2:] == list(TWO_FACTS)
+
+
+@pytest.mark.parametrize("answer", ["7. {}".format(TWO_FACTS[0]), "7."])
+def test_a_lone_number_is_still_checked(answer):
+    """A reply can open with the number that was asked for; a wrong one has to show."""
+    first = check_grounding(answer, EVIDENCE, EMBEDDER).claims[0]
+    assert first.claim == "7."
+    assert not first.is_grounded
