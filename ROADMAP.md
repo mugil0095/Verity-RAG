@@ -9,7 +9,9 @@ Backlog for ongoing work, checked off as items land.
   evidence and the abstain reason.
 - Try a gate check calibrated on rewritten evidence. Over 20 splits query
   rewriting rescues 45 answers and gives up 93 refusals.
-- Make the grounding check notice a changed number, name or negation.
+- Compare a trained detector (LettuceDetect, MIT) with the grounding check, on
+  RAGTruth QA and on answers over this corpus. Exact-token rules add under 4
+  points of catches on RAGTruth, so they aren't the fix.
 
 ## Log
 
@@ -93,3 +95,10 @@ unchanged.
 the rewrite ablation (8 refusals lost, nothing rescued) came from seed 13,
 one of 4 splits in 20 where rewriting rescues no answer. The guard rate
 runs from 46/75 to 67/75 across splits.
+
+**2026-12-25** — Ran the grounding check on RAGTruth's real model answers
+(`scripts/grounding_ragtruth.py`). The check had been counting list numbers
+as unsupported claims. With that fixed it refuses 30.9% of
+clean test answers (was 38.0%) and 55.0% of those with an unsupported span
+(was 73.1%), so detection did not improve. The Streamlit demo now gives the
+right reason for a refused draft and shows it.
