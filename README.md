@@ -267,6 +267,8 @@ to make the swap look good.
 
 Three findings change how to read the numbers above. The 77.3% guard rate comes from one calibration split; over 20 splits it runs from 61% to 89%. The rate also counts only questions whose topic article was left out, and of 22 probes asking for a missing fact about a covered topic, the median split refuses 1. The grounding check flagged 0 of 90 changed numbers, 0 of 137 swapped names and 0 of 135 inserted negations.
 
+On 875 real model answers from RAGTruth's test split, the check refused 55.0% of those with an unsupported span and 30.9% of the clean ones, so treat a refusal as weak evidence. [That section](docs/agent-evals.md#the-same-check-on-real-model-answers) also covers a list-numbering bug the run found.
+
 ## Known limitations
 
 Tracked as an actual backlog in [ROADMAP.md](ROADMAP.md).
@@ -349,7 +351,7 @@ A 22M-parameter NLI cross-encoder (`cross-encoder/nli-deberta-v3-xsmall`) fine-t
 | Verity-Guard, int8 ONNX, CPU (4 threads) | 0.891 | 0.765 | 0.834 | 0.707 | 0.052 | 0.644 | 0.967 | 276.6 | 376.2 |
 | Verity-Guard, fp16, GPU (NVIDIA GeForce GTX 1650) | 0.898 | 0.773 | 0.791 | 0.756 | 0.061 | - | - | 77.9 | 84.2 |
 
-GPU batched throughput (batch 32): 20.0 answers/s. int8 model: 87.1 MB.
+GPU batched throughput (batch 32): 20.0 answers/s. int8 model: 87.1 MB. The heuristic row predates the 2026-12-25 change that stopped counting list numbers as claims, and it hasn't been re-run.
 
 **Fluent-sentence probe** (full-sentence answers, like the extractive generator's, built from held-out contexts; 463 cases): 0% of supported answers wrongly flagged, 99.2% of unsupported answers caught. This probe is built the same way as part of the training augmentation, so treat it as a regression check, not an independent benchmark.
 

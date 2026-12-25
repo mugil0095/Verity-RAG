@@ -83,7 +83,31 @@ The grounding check flags a claim when its embedding similarity to the evidence 
 
 A whole invented sentence is flagged every time (145/145), and the answer still ships: 0 of 145 single fabrications push the answer under the 0.5 bar, because the other claims pass. Only edits that replace more than half the answer block it (145/145). The check raises 0 false alarms on 432 clean claims.
 
-Raising `lexical_threshold` from 0.4 to 1.0 flags every number and entity swap and 87% of negations, with 3 false alarms in 432 claims (0.7%). Those 432 claims are verbatim quotes. An LLM paraphrases, the same threshold would flag honest answers, and that cost is unmeasured here. With the extractive generator none of this fires: the grounding score is 1.0 on 1,078 of 1,078 answers, as the README already says about the guard.
+Raising `lexical_threshold` from 0.4 to 1.0 flags every number and entity swap and 87% of negations, with 3 false alarms in 432 claims (0.7%). Those 432 claims are verbatim quotes. An LLM paraphrases, and on real model answers the same threshold refuses 94.1% of the clean ones (next section). With the extractive generator none of this fires: the grounding score is 1.0 on 1,078 of 1,078 answers, as the README already says about the guard.
+
+### The same check on real model answers
+
+`scripts/grounding_ragtruth.py` runs the check on text that models wrote. The script uses the question-answering part of [RAGTruth](https://github.com/ParticleMedia/RAGTruth) (Wu et al., [arXiv 2401.00396](https://arxiv.org/abs/2401.00396), MIT). Six 2023 models answered from MS MARCO passages, and annotators marked the spans those passages don't support. No model is called, and the official test split has 875 answers tagged good quality, 160 of them with a marked span.
+
+The first run found a bug. The sentence splitter cuts "2. Unscrew the window." into "2." and the sentence, and the check counted "2." as an unsupported claim. On the test split 943 of 5,797 claims were such numbers, so a numbered answer with one weak sentence usually fell below the 0.5 bar. `check_grounding` now drops list numbers when an answer has two or more. A lone one stays, since a reply can open with the figure the question asked for.
+
+| test split | marked answers refused | clean answers refused | answer AUROC |
+|---|---|---|---|
+| before the fix (3427fe2) | 117 of 160 (73.1%) | 272 of 715 (38.0%) | 0.695 |
+| after | 88 of 160 (55.0%) | 221 of 715 (30.9%) | 0.675 |
+
+Detection got worse. The fixed check refuses 51 fewer clean answers and 29 fewer marked ones. Raising the bar doesn't restore the old trade-off: at 0.55 it catches 67.5% of marked answers and refuses 41.8% of clean ones.
+
+Read a refusal from this check as weak evidence. Of the claims it flags, 14.4% overlap a marked span. On the train split no single model scores above an AUROC of 0.63, and the check refuses 10.9% of gpt-4-0613's clean answers against 9.8% of its 41 marked ones. Contradictions slip through most often. The check flags 56% of claims marked as evident conflicts on the test split, and 37% of claims with no mark at all.
+
+Two cheap repairs don't help enough. Adding the new-number and new-name rules moves the test catch rate from 55.0% to 56.9% and the clean refusal rate from 30.9% to 32.4%. A `lexical_threshold` of 1.0 catches 97.5% of marked answers and refuses 94.1% of clean ones.
+
+RAGTruth's passages and prompts differ from this project's. The run uses the hashing embedder, and this project calls none of the six models.
+
+```
+git clone --depth 1 https://github.com/ParticleMedia/RAGTruth
+python scripts/grounding_ragtruth.py RAGTruth/dataset --split test
+```
 
 ### Multi-part questions work, within the planner's reach
 
@@ -109,7 +133,7 @@ The runner builds the default stack. Pointing it at a sentence-transformer embed
 
 The data is 12 SQuAD articles. The README says some thresholds were chosen while looking at this eval, and the calibration halves are separate from the test halves, but the design decisions were not. The baseline guards against regressions on this set and says little about other corpora.
 
-The verifier edits are synthetic and one per answer. `hallucination_eval.py` covers real model output. The ablation runs each variant once with fixed seeds, so it measures nothing about variance across training seeds.
+The verifier edits are synthetic and one per answer. `hallucination_eval.py` and `scripts/grounding_ragtruth.py` cover real model output. The ablation runs each variant once with fixed seeds, so it measures nothing about variance across training seeds.
 
 The baseline was made on one machine (Python 3.13, lightgbm 4.7.0). The quick gate also passed there on Python 3.12 with scikit-learn 1.10.0 and numpy 2.5.5, with 0 of 96 metrics moved. CI's libraries are unpinned, so a later release can still move a number. If it does, download the `agent-eval-report` artifact, check the stack line, and regenerate the baseline from that run.
 

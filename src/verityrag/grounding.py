@@ -59,6 +59,20 @@ def _informative_tokens(text: str) -> set[str]:
     return {t for t in tokens if t not in _STOPWORDS}
 
 
+# split_sentences cuts "2. Unscrew the window." into "2." and the sentence.
+_BARE_NUMBER = re.compile(r"\d{1,2}\.")
+_NUMBERED_ITEM = re.compile(r"(?m)^[ \t]*\d{1,2}[.)][ \t]+\S")
+
+
+def _claims(answer: str) -> list[str]:
+    """The answer's sentences, without the numbers of a numbered list."""
+    pieces = split_sentences(answer)
+    claims = [p for p in pieces if not _BARE_NUMBER.fullmatch(p)]
+    # A list has two or more numbers. A lone one is kept: a reply can open with the number asked for.
+    is_list = len(pieces) - len(claims) >= 2 or len(_NUMBERED_ITEM.findall(answer)) >= 2
+    return claims if is_list and claims else pieces
+
+
 @dataclass
 class ClaimGrounding:
     claim: str
@@ -83,7 +97,7 @@ def check_grounding(
     semantic_threshold: float = 0.15,
     lexical_threshold: float = 0.4,
 ) -> GroundingReport:
-    claims = split_sentences(answer)
+    claims = _claims(answer)
     if not claims:
         return GroundingReport(claims=[], overall_score=0.0, ungrounded_claims=[], verdict="ungrounded")
     if not evidence:

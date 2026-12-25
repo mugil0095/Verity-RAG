@@ -220,6 +220,29 @@ def test_llm_comparison_handles_failure_gracefully(monkeypatch):
     error_messages = [e.value for e in at.error]
     assert any("LLM comparison unavailable" in msg for msg in error_messages)
 
+def test_llm_answer_withheld_by_grounding_says_so_and_shows_the_draft(monkeypatch):
+    """The model did answer here, so the refusal must not blame retrieval or claim nothing was written."""
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    draft = "Bananas ripen faster beside apples."
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value.text = draft
+
+    at = AppTest.from_file(str(APP_PATH))
+    at.run(timeout=30)
+    [b for b in at.sidebar.button if b.label == "Load corpus + train reranker"][0].click().run(timeout=60)
+    [c for c in at.checkbox if "LLM" in c.label][0].set_value(True)
+    at.text_input(key="ask_question").set_value("What is Nikola Tesla known for?")
+    with patch("google.genai.Client", return_value=mock_client):
+        [b for b in at.button if b.label == "Ask"][0].click().run(timeout=30)
+
+    assert not at.exception
+    warnings = [w.value for w in at.warning]
+    assert any("not backed by the retrieved passages" in w for w in warnings), warnings
+    assert not any("no answer was" in w for w in warnings), warnings
+    assert [m.value for e in at.expander if e.label == "Withheld draft" for m in e.markdown] == [draft]
+    assert any(e.label == "Claim-level grounding breakdown" and draft in e.markdown[0].value for e in at.expander)
+
+
 def _claude_message(text, tokens=(900, 400)):
     """A real SDK response (thinking block first, as the 5.6 models send it)."""
     from anthropic.types import Message, TextBlock, ThinkingBlock, Usage
