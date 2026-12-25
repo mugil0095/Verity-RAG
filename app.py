@@ -228,17 +228,31 @@ with st.sidebar:
 # ----------------------------------------------------------------------
 tab_ask, tab_demo, tab_chat = st.tabs(["Ask a question", "Real-time streaming demo", "Conversation"])
 
+# Why an answer was withheld, by AgentResult.abstain_reason. Same wording as web/src/labels.ts.
+_ABSTAIN_COPY = {
+    "sufficiency": ("not enough evidence",
+                    "The retrieved passages did not clear the evidence threshold, so no answer was drafted."),
+    "answerability": ("looks unanswerable",
+                      "A trained check judged that these documents cannot answer this question."),
+    "grounding": ("answer not supported",
+                  "A draft was written, but its claims were not backed by the retrieved passages."),
+    "guard": ("flagged as unreliable",
+              "A trained guard marked the draft as likely wrong, so it was held back."),
+}
+
+
 def _render_result(result, container=st):
     """Renders one AgentResult's abstain/answer/grounding/claims/trace/
     evidence -- factored out so the single-result and side-by-side LLM
     comparison cases share the exact same display logic instead of
     diverging into two separately-maintained code paths."""
     if result.abstained:
-        container.warning(
-            "**Abstained** — the sufficiency gate didn't find confident, "
-            "relevant evidence, so no answer was generated rather than "
-            "risk a plausible-sounding guess."
-        )
+        title, why = _ABSTAIN_COPY.get(result.abstain_reason, ("withheld", "The pipeline held the answer back."))
+        container.warning(f"**Abstained: {title}.** {why}")
+        # The grounding check refuses good answers too, so the reader gets to see what it refused.
+        if result.raw_generated_text:
+            with container.expander("Withheld draft"):
+                st.markdown(_no_math(result.raw_generated_text))
     else:
         container.success(result.answer)
         score = result.grounding.overall_score
@@ -247,6 +261,7 @@ def _render_result(result, container=st):
             text=f"Grounding score: {score:.0%} — verdict: {result.grounding.verdict}",
         )
 
+    if result.grounding is not None:
         with container.expander("Claim-level grounding breakdown"):
             for claim in result.grounding.claims:
                 icon = "✅" if claim.is_grounded else "❌"
