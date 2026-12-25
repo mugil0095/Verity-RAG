@@ -265,7 +265,7 @@ to make the swap look good.
 
 `python -m verityrag.agent_eval` grades the planner, the agent loop and the grounding check with code, so it needs no API key. CI runs the quick mode against a committed baseline and fails when a gated number gets worse. The method, the full results and the limits are in [docs/agent-evals.md](docs/agent-evals.md).
 
-Three findings from a full run change how to read the numbers above. The 77.3% guard rate counts questions whose topic article was left out; of 22 probes asking for a missing fact about a covered topic, 2 were refused. Turning query rewriting off raises the guard rate from 58/75 to 66/75 with answerable accuracy unchanged at 47/75. And the grounding check flagged 0 of 90 changed numbers, 0 of 137 swapped names and 0 of 135 inserted negations.
+Three findings change how to read the numbers above. The 77.3% guard rate comes from one calibration split; over 20 splits it runs from 61% to 89%. The rate also counts only questions whose topic article was left out, and of 22 probes asking for a missing fact about a covered topic, the median split refuses 1. The grounding check flagged 0 of 90 changed numbers, 0 of 137 swapped names and 0 of 135 inserted negations.
 
 ## Known limitations
 
